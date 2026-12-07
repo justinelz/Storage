@@ -1,7 +1,7 @@
 services:
   regal:
     build: .
-    image: smart-regal:latest
+    pull_policy: build
     container_name: smart-regal
     restart: unless-stopped
     ports:
