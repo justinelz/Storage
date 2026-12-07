@@ -9,7 +9,7 @@ Zum Weiterarbeiten in einem neuen Chat: dieses Repo anhängen und auf diese Date
 - Magazin = 4 Spalten × 9 Reihen; unterste Reihe = großes Fach (standardmäßig gesperrt)
 - Magazin-Nummern: 1–4 unten (links → rechts), 5–8 oben
 - WLED-IP 192.168.178.67, Deko-Animation = WLED-Preset 1
-- Raspberry Pi 3B+, Docker über Portainer; Spotlight Storage läuft parallel auf Port 5000
+- Raspberry Pi 3B+ (192.168.178.98), Docker + Portainer (https://…:9443); Spotlight Storage läuft parallel auf Port 5000
 - Home Assistant vorhanden (Waschmaschine mit Shelly + „fertig“-Status existiert)
 - Bedienung fast nur am Android-Handy (Chrome)
 
@@ -26,5 +26,7 @@ Zum Weiterarbeiten in einem neuen Chat: dieses Repo anhängen und auf diese Date
 
 ## Wichtige Hinweise
 - Mikrofon/Kamera im Browser brauchen HTTPS → Tailscale `serve` oder Chrome-Flag
-- LED-Mapping in `app/grid.py` ist 1:1 von Spotlight übernommen – nicht „verbessern“, die Verkabelung hängt daran
+- LED-Zuordnung: WLED ist als 2D-Matrix angelegt → Index = Reihe × Spalten + Spalte (Einstellung `led_mapping: xy`). Spotlights alte Umrechnung (dreht jede 2. Reihe) war bei Justin falsch, bleibt nur als Option.
+- Beim Leuchten wird per `"i": [0, rows*cols, bg, …]` erst alles gelöscht, sonst bleiben alte Fächer an.
+- Läuft auf dem Pi (192.168.178.98) als Portainer-Stack `smart-regal` aus diesem Repo, Port 5050; Compose baut lokal (`pull_policy: build`), GitOps-Polling.
 - WLED: Beim Leuchten Segment 0 auf fx 0 + Einzel-LEDs („i“); Rückkehr per `{"ps": preset}`
