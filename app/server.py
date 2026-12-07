@@ -25,7 +25,7 @@ IMAGES = os.path.join(DATA, "images")
 DB_PATH = os.path.join(DATA, "regal.db")
 os.makedirs(IMAGES, exist_ok=True)
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 
 DEFAULT_SETTINGS = {
     "wled_ip": "",

@@ -25,7 +25,7 @@ Zum Weiterarbeiten in einem neuen Chat: dieses Repo anhängen und auf diese Date
   - [x] **2b Inventur:** Ganzes Regal, Magazin oder Kategorie, alles oder nur Ungezählte → Fach leuchtet → Zifferntasten oder Sprache → nächstes Fach; Stand merken; Duplikate ohne Menge dazulegen
 - [ ] **Sprache / „Jarvis“ über Home Assistant Assist** (Google Assistant kann keine freien Sätze an eigene Apps weitergeben)
   - [x] Suche: `/api/voice/search` im Regal; HA-Seite = `rest_command.regal_suche` + Automation „Regal: Teil suchen“ (siehe README)
-  - [ ] Test am Wandtablet (incar K07PRO, sehr günstig) und Handy; Weckwort „Hey Jarvis“ über die HA-App
+  - [x] Test am Wandtablet (incar K07PRO, Android 11): Erkennung richtig, aber der Ton kommt viel zu langsam an (ca. 4 s Sprache brauchen 8–13 s), HA + Regal brauchen nur ca. 0,1 s → Tablet nur als Anzeige, fürs Mikrofon ESP32-S3-Satellit nehmen
   - [ ] Inventur per Dialog (`assist_satellite.ask_question`, braucht einen Assist-Satelliten, z. B. Voice Preview Edition)
 - [ ] **Phase 3 – Deko:** Uhr auf der 16×18-Matrix, Animationen/Presets wählen, Zeitplan (nachts aus), Home-Assistant-Anbindung (z. B. Waschmaschine fertig → Animation) per REST
 - [ ] **Phase 4 – Extras:** Stückliste einfügen → alle Fächer leuchten, Nachbestell-Liste (Mindestbestand), Tailscale + HTTPS (nötig für Mikrofon/Kamera im Browser)

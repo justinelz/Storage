@@ -9,7 +9,7 @@ NUMW = {"null": 0, "eins": 1, "zwei": 2, "zwo": 2, "drei": 3, "vier": 4, "fünf"
         "neun": 9, "zehn": 10, "elf": 11, "zwölf": 12, "dreizehn": 13, "vierzehn": 14, "fünfzehn": 15, "sechzehn": 16,
         "siebzehn": 17, "achtzehn": 18, "neunzehn": 19, "zwanzig": 20, "dreißig": 30, "vierzig": 40, "fünfzig": 50,
         "sechzig": 60, "siebzig": 70, "achtzig": 80, "neunzig": 90}
-STOP = set("""wo ist sind liegt liegen finde find ich habe haben wir such suche zeig zeige mir uns der die das den dem des ein eine
+STOP = set("""wo ist sind liegt liegen finde find ich habe haben wir such suche brauche bräuchte hab nicht zeig zeige mir uns der die das den dem des ein eine
 einen einem einer mein meine meinen unsere denn eigentlich bitte mal noch im in am an von vom mit für und oder regal fach
 kleinteileregal hier es da so nochmal gerade""".split())
 MULT = {"p": 1, "n": 10**3, "u": 10**6}
@@ -62,7 +62,8 @@ def tokens(text):
                      (r"mikro\s*-?\s*henry|µh\b", " uh "), (r"\bvolt\b", " v "), (r"\bampere\b", " a "), (r"\bwatt\b", " w "),
                      (r"\bmillimeter\b", " mm "), (r"\bmega\s*hertz\b", " mhz "), (r"µ", "u")):
         t = re.sub(pat, rep, t)
-    t = re.sub(r"ω|\bohm\b|(?<=\d)ohm\b", " ", t)
+    t = re.sub(r"(?<=\d)\s*(?:ω|ohm\b)", "r ", t)                       # 220 Ohm = 220R
+    t = re.sub(r"ω|\bohm\b", " ", t)
     t = re.sub(r"(?<![\w.])([12])\s*n\s*(\d{4})(?!\d)", r" 1typ\1n\2 ", t)  # 1N4148, 2N2222: Typ, kein Nanofarad
     t = re.sub(r"(?<![\w.])(\d+)(k|meg|r|u|n|p|v)(\d{1,2})(?!\d)", r"\1.\3\2", t)  # 4k7, 3V3
     t = re.sub(r"(\d)\s+(meg|mhz|mm|uh|[kunpvaw])(?=\s|$|[^\w])", r"\1\2", t)
@@ -79,7 +80,8 @@ def tokens(text):
             elif unit in MULT:
                 out.append(_fmt(float(m[1]) * MULT[unit]) + "p")
             else:
-                out.append(_fmt(float(m[1]) * {"k": 1e3, "meg": 1e6}.get(unit, 1)))
+                # Widerstandswerte bekommen ein „r“, damit 10 Ohm nicht die 10 in „ABS10“ trifft
+                out.append(_fmt(float(m[1]) * {"k": 1e3, "meg": 1e6}.get(unit, 1)) + ("r" if unit else ""))
         elif w[0].isdigit():
             out.append(w)
         else:
@@ -90,6 +92,10 @@ def tokens(text):
 
 def _hit(q, hay):
     if q in hay:
+        return True
+    if re.match(r"^[\d.]+r$", q):                                       # „Widerstand 100“ ohne Einheit im Namen
+        return q[:-1] in hay and bool(hay & {"widerstand", "poti"})
+    if re.match(r"^[\d.]+$", q) and q + "r" in hay:
         return True
     return q.isalpha() and len(q) >= 4 and any(q in h for h in hay if h.isalpha())
 
@@ -103,12 +109,15 @@ def search(text, parts):
     for p in parts:
         hay = set(tokens(" ; ".join([p["name"], p["category"], *map(str, p["fields"].values()), p["notes"]])))
         got = [x for x in q if _hit(x, hay)]
-        scored.append((len(got), all(x in got for x in q if any(c.isdigit() for c in x)), p))
+        words = [x for x in q if x.isalpha()]
+        similar = not words or any(x in got or any(len(h) >= 5 and h in x for h in hay if h.isalpha()) for x in words)
+        scored.append((len(got), similar and all(x in got for x in q if not x.isalpha()), p))
     full = [p for n, _, p in scored if n == len(q)]
     if full:
         return full, True
-    best = max((n for n, nums, _ in scored if nums), default=0)
-    return ([p for n, nums, p in scored if nums and n == best] if best else []), False
+    # Ähnlich: alle Zahlen müssen passen und mindestens ein Wort („Vorwiderstand“ ~ „Widerstand“)
+    best = max((n for n, ok, _ in scored if ok), default=0)
+    return ([p for n, ok, p in scored if ok and n == best] if best else []), False
 
 
 def place(cell, s):
