@@ -24,7 +24,7 @@ IMAGES = os.path.join(DATA, "images")
 DB_PATH = os.path.join(DATA, "regal.db")
 os.makedirs(IMAGES, exist_ok=True)
 
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 
 DEFAULT_SETTINGS = {
     "wled_ip": "",
@@ -217,6 +217,39 @@ def part_qty(pid):
         db().execute("UPDATE parts SET qty=?, updated=? WHERE id=?", (q, time.time(), pid))
         db().commit()
     return jsonify({"id": pid, "qty": q})
+
+
+@app.route("/api/swap", methods=["POST"])
+def swap_cells():
+    """Inhalt zweier Fächer tauschen (eines darf leer sein).
+
+    Body: {a:[r,c], b:[r,c], a_ids:[..], b_ids:[..]}
+    a_ids/b_ids = was die App gerade in den Fächern sieht. Passt das nicht mehr
+    (zweites Handy, doppelt getippt), wird nichts getauscht.
+    """
+    body = request.get_json(force=True) or {}
+    s = get_settings()
+    try:
+        a, b = ([int(v) for v in body[k]] for k in ("a", "b"))
+        want_a, want_b = (sorted(int(v) for v in body[k]) for k in ("a_ids", "b_ids"))
+        ok = a != b and all(len(x) == 2 and 0 <= x[0] < int(s["rows"]) and 0 <= x[1] < int(s["cols"]) for x in (a, b))
+    except (KeyError, TypeError, ValueError):
+        ok = False
+    if not ok:
+        return jsonify({"error": "Ungültige Fächer"}), 400
+    with _db_lock:
+        parts = [part_dict(r) for r in db().execute("SELECT * FROM parts ORDER BY id")]
+        in_a = [p["id"] for p in parts if a in p["cells"]]
+        in_b = [p["id"] for p in parts if b in p["cells"]]
+        if in_a != want_a or in_b != want_b:
+            return jsonify({"error": "Regal hat sich geändert – bitte nochmal prüfen"}), 409
+        now = time.time()
+        for p in parts:
+            cells = [b if x == a else a if x == b else x for x in p["cells"]]
+            if cells != p["cells"]:
+                db().execute("UPDATE parts SET cells=?, updated=? WHERE id=?", (json.dumps(cells), now, p["id"]))
+        db().commit()
+    return jsonify({"ok": True})
 
 
 # ---------------------------------------------------------------- API: LEDs

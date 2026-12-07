@@ -35,8 +35,19 @@
       <p class="lbl">Dein Regal – antippen zum Anzeigen</p>
       <div id="shelf"></div>
       <div class="legend" id="shelflegend"></div>
+      <button class="btn acc" id="b-order" style="margin-top:12px">⇄ Ordnen</button>
     </div>
     <div class="card"><table id="magtable"></table></div>
+  </section>
+
+  <!-- ============ ORDNEN ============ -->
+  <section id="v-order" class="view hidden">
+    <div class="card">
+      <div class="sheethead"><b>⇄ Ordnen</b><button class="iconbtn" id="b-orderx" title="Ordnen beenden">✕</button></div>
+      <div class="seg" id="ordermode"><button data-m="swap" class="on">Zwei tauschen</button><button data-m="sort">Nach Wert sortieren</button></div>
+    </div>
+    <div class="card" id="orderbox"></div>
+    <button class="btn hidden" id="b-undo">↩ Letzten Tausch rückgängig</button>
   </section>
 
   <!-- ============ NEU ============ -->

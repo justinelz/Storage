@@ -3,10 +3,11 @@
 Eigene Lagerverwaltung für das Kleinteileregal (8 Parkside-Magazine, WS2812B über WLED).
 Läuft als Docker-Container auf dem Raspberry Pi – Ersatz für Spotlight Storage.
 
-**Was es kann (Phase 1)**
+**Was es kann**
 - Suchen (auch „4k7“ findet „4.7kΩ“) → Fach leuchtet → nach X Sekunden zurück zur Deko-Animation (WLED-Preset)
 - Regal-Ansicht aller Magazine, Teile ansehen, Menge ±, bearbeiten, umlagern, löschen
 - Neu einsortieren: Kategorie + Werte antippen, Name/Link/Bild automatisch, Duplikat-Warnung, Folgefach, Fach selbst wählen
+- Ordnen (Regal → ⇄ Ordnen): zwei Fächer tauschen (blau/grün) oder eine Kategorie Schritt für Schritt nach Wert sortieren, mit Rückgängig
 - Matrix-Test (Fach antippen, Lauflicht), Fächer sperren
 - Import aus Spotlight (Raster, WLED-IP, Teile, Bilder)
 

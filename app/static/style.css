@@ -87,6 +87,13 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--acc)}
 .legend span::before{content:'';display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px;background:var(--c)}
 table{width:100%;border-collapse:collapse}td{padding:9px 4px;border-bottom:1px solid var(--line)}tr:last-child td{border:0}
 
+/* Ordnen */
+.pair{display:flex;gap:10px;align-items:center;background:var(--card2);border-radius:12px;border-left:8px solid var(--pc);padding:10px 12px;margin-bottom:8px}
+.pair.src{--pc:var(--src)}.pair.hl{--pc:var(--ok)}
+.pair .n{font-weight:600;overflow-wrap:anywhere}
+.bar{height:6px;border-radius:3px;background:var(--card2);overflow:hidden;margin:8px 0 12px}.bar i{display:block;height:100%;background:var(--acc)}
+.sortlist{margin:8px 0 12px;padding-left:28px;max-height:40vh;overflow:auto}.sortlist li{padding:4px 0}
+
 /* Overlays */
 .overlay{position:fixed;inset:0;z-index:30;background:#000b;display:flex;align-items:flex-end;justify-content:center;animation:fade .15s}
 .sheet{background:var(--card);width:100%;max-width:760px;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));animation:up .2s}

@@ -1,5 +1,5 @@
-/* Smart-Regal – Web-App (Phase 1)
-   Ansichten: Suchen · Regal · Neu · Einstellungen
+/* Smart-Regal – Web-App
+   Ansichten: Suchen · Regal (mit Ordnen) · Neu · Einstellungen
    Alle Daten kommen vom eigenen Server (/api/...). */
 
 // ======================================================= Grundlagen
@@ -36,15 +36,25 @@ const catLabel = id => (catById(id) || { l: id }).l;
 const catIcon = id => (catById(id) || { i: '📦' }).i;
 function catColor(id) { const i = CATS.findIndex(c => c.id === id); return `hsl(${i < 0 ? 200 : (i * 47 + 280) % 360} 45% 42%)`; }
 
-const MULT = { p: 1e-12, n: 1e-9, u: 1e-6, 'µ': 1e-6, m: 1e-3, '': 1, k: 1e3, K: 1e3, M: 1e6, G: 1e9 };
+const MULT = { p: 1e-12, n: 1e-9, u: 1e-6, 'µ': 1e-6, 'μ': 1e-6, m: 1e-3, '': 1, k: 1e3, K: 1e3, M: 1e6, G: 1e9 };
 function valueOf(name) {
-  for (let t of String(name).split(/\s+/)) {
-    t = t.replace(/,/g, '.').replace(/Ω|ohm/gi, '');
-    t = t.replace(/^(\d+)([kKMRrunpµ])(\d+)$/, '$1.$3$2').replace(/^(\d+(?:\.\d+)?)[Rr]$/, '$1');
-    const m = t.match(/^(\d+(?:\.\d+)?)([pnuµmkKMG]?)(F|H|A|W|V|Hz)?$/);
-    if (m) return parseFloat(m[1]) * MULT[m[2] || ''];
+  // „10 kΩ“ → „10kΩ“, damit die Einheit nicht verloren geht
+  const s = String(name).replace(/(\d)\s+(?=(?:[pnuµμmkKMG]?(?:Ω|Ω|[Oo]hm|F|H|A|V|W|Hz)|[kKM])(?:\s|$))/g, '$1');
+  for (let t of s.split(/\s+/)) {
+    if (/^0\d{3}$/.test(t)) continue;                            // Bauform (0603, 0805 …), kein Wert
+    t = t.replace(/,/g, '.').replace(/Ω|Ω|ohm/gi, '');
+    t = t.replace(/^(\d+)([kKMRrunpµμ])(\d+)$/, '$1.$3$2').replace(/^(\d+(?:\.\d+)?)[Rr]$/, '$1');
+    const m = t.match(/^(\d+(?:\.\d+)?)([pnuµμmkKMG]?)(F|Hz|H|A|W|V)?$/);
+    if (m) return +(parseFloat(m[1]) * MULT[m[2] || '']).toPrecision(9);   // 0,1µ = 100n
   }
   return Infinity;
+}
+// Nur hier zählt der elektrische Wert. Sonst (z. B. „M3 8 mm“) wird nach Name mit Zahlen sortiert.
+const VALCATS = new Set(['widerstand', 'kondensator', 'elko', 'poti', 'spule', 'sicherung']);
+function sortValue(p) {
+  if (!VALCATS.has(catOf(p))) return Infinity;
+  const v = valueOf(p.name);
+  return isFinite(v) ? v : valueOf((p.fields || {}).wert || '');
 }
 const coll = new Intl.Collator('de', { numeric: true, sensitivity: 'base' });
 function sortParts(list) {
@@ -52,7 +62,7 @@ function sortParts(list) {
   return list.slice().sort((a, b) => {
     const ca = catOf(a), cb = catOf(b);
     if (ca !== cb) return order(ca) - order(cb);
-    const va = valueOf(a.name), vb = valueOf(b.name);
+    const va = sortValue(a), vb = sortValue(b);
     if (va !== vb && (isFinite(va) || isFinite(vb))) return va - vb;
     return coll.compare(a.name, b.name);
   });
@@ -149,12 +159,14 @@ $('#b-restore').onclick = () => api('/api/leds/restore', 'POST').then(() => toas
 // ======================================================= Navigation
 let view = 'search';
 function show(v) {
+  if (view === 'order') leaveOrder();
   view = v;
-  $$('nav.bottom button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
-  ['search', 'shelf', 'add', 'settings'].forEach(x => $('#v-' + x).classList.toggle('hidden', x !== v));
+  $$('nav.bottom button').forEach(b => b.classList.toggle('on', b.dataset.view === (v === 'order' ? 'shelf' : v)));
+  ['search', 'shelf', 'order', 'add', 'settings'].forEach(x => $('#v-' + x).classList.toggle('hidden', x !== v));
   stopRun(false);
   if (v === 'search') renderSearch();
   if (v === 'shelf') renderShelf();
+  if (v === 'order') startOrder();
   if (v === 'add') { renderAddCats(); if (addCat) refreshAdd(); }
   if (v === 'settings') renderSettings();
   window.scrollTo({ top: 0 });
@@ -346,6 +358,133 @@ function renderShelf() {
     t.append(tr);
   });
 }
+
+// ======================================================= ORDNEN
+// Jeder Tausch wird sofort gespeichert. Beim Sortieren wird der nächste Schritt immer aus dem
+// aktuellen Stand berechnet – Abbrechen und später weitermachen geht also jederzeit.
+const COL_A = '0050FF', COL_B = '00FF00', ORDER_SECONDS = 600;
+let ordMode = 'swap', ordA = null, ordB = null, ordCat = null, ordRun = false, ordDone = 0, ordUndo = [], ordBusy = false;
+
+const partsAt = x => P.filter(p => (p.cells || []).some(([r, c]) => r === x.r && c === x.c));
+const lightPair = (a, b, delay = 0) => locate([[a.r, a.c, COL_A], b && [b.r, b.c, COL_B]], delay, { seconds: ORDER_SECONDS });
+const pairHl = (a, b) => Object.assign({}, a && { [rc(a)]: 'src' }, b && { [rc(b)]: 'hl' });
+function ledsOff() { clearTimeout(ledTimer); api('/api/leds/restore', 'POST').catch(() => { }); }
+
+function startOrder() { ordA = ordB = ordCat = null; ordRun = false; ordDone = 0; ordUndo = []; renderOrder(); }
+function leaveOrder() { ledsOff(); }
+$('#b-order').onclick = () => show('order');
+$('#b-orderx').onclick = () => show('shelf');
+$$('#ordermode button').forEach(b => b.onclick = () => { if (ordBusy || ordMode === b.dataset.m) return; ordMode = b.dataset.m; ledsOff(); startOrder(); });
+
+// Sortierplan: Die Teile einer Kategorie bleiben in ihren bisherigen Fächern, nur die Reihenfolge ändert sich.
+function sortPlan(catId) {
+  const all = P.filter(p => catOf(p) === catId);
+  const movable = all.filter(p => { const x = cellOf(p); return x && p.cells.length === 1 && !x.blocked && partsAt(x).length === 1; });
+  const set = new Set(movable);
+  const slots = M.mags.flatMap(m => m.order).filter(x => set.has(x.part));
+  const target = sortParts(movable), now = slots.map(x => x.part), swaps = [];
+  target.forEach((p, i) => {
+    if (now[i] === p) return;
+    const j = now.indexOf(p);
+    swaps.push([slots[j], slots[i]]);
+    [now[i], now[j]] = [now[j], now[i]];
+  });
+  return { slots, target, swaps, skipped: all.length - movable.length };
+}
+
+function pairRow(x, cls) {
+  const names = partsAt(x).map(p => esc(p.name)).join(' + ');
+  return el('div', { className: 'pair ' + cls }, `<div><div class="n">${names || '<span class="mut">leeres Fach</span>'}</div><div class="slot">${whereHtml(x)}</div></div>`);
+}
+function swapButtons(a, b) {
+  const ok = el('button', { className: 'btn ok big' }, '✔ Getauscht');
+  ok.disabled = ordBusy;
+  ok.onclick = () => doSwap(a, b);
+  const li = el('button', { className: 'btn' }, '💡 Nochmal leuchten'); li.onclick = () => lightPair(a, b);
+  return [ok, li];
+}
+
+function renderOrder() {
+  $$('#ordermode button').forEach(b => b.classList.toggle('on', b.dataset.m === ordMode));
+  $('#b-undo').classList.toggle('hidden', !ordUndo.length);
+  $('#b-undo').disabled = ordBusy;
+  const box = $('#orderbox'); box.innerHTML = '';
+  if (ordMode === 'swap') renderSwap(box); else if (ordRun) renderSortStep(box); else renderSortPick(box);
+}
+function renderSwap(box) {
+  const hint = !ordA ? 'Tipp das erste Fach an – es leuchtet blau.' : !ordB ? 'Jetzt das zweite – es leuchtet grün. Darf auch leer sein.' : 'Schubladen im Regal tauschen, dann bestätigen.';
+  box.append(el('p', { className: 'mut', style: 'margin-top:0' }, hint));
+  if (ordA) box.append(pairRow(ordA, 'src'));
+  if (ordB) box.append(pairRow(ordB, 'hl'), ...swapButtons(ordA, ordB));
+  const mx = el('div'); box.append(mx);
+  drawMatrix(mx, { hl: pairHl(ordA, ordB), onTap: tapSwap });
+}
+function tapSwap(x) {
+  if (ordBusy) return;
+  if (x.blocked) return toast('Fach ist gesperrt', true);
+  if (ordA === x || ordB === x) { ordA = ordA === x ? ordB : ordA; ordB = null; }   // nochmal tippen = abwählen
+  else if (!ordA || ordB) { ordA = x; ordB = null; }
+  else if (!ordA.part && !x.part) return toast('Beide Fächer sind leer', true);
+  else ordB = x;
+  if (ordA) lightPair(ordA, ordB, 100); else ledsOff();
+  renderOrder();
+}
+function renderSortPick(box) {
+  const cats = CATS.map(c => c.id).concat([...new Set(P.map(catOf))].filter(id => !catById(id)));
+  const list = cats.filter(id => sortPlan(id).target.length > 1);
+  if (!list.length) { box.append(el('div', { className: 'empty' }, 'Noch nichts zu sortieren. Dafür braucht eine Kategorie mindestens zwei Teile im Regal.')); return; }
+  box.append(el('p', { className: 'lbl' }, 'Kategorie'));
+  const chips = el('div', { className: 'chips' });
+  list.forEach(id => { const b = el('button', { className: 'chip' + (ordCat === id ? ' on' : '') }, `${catIcon(id)} ${esc(catLabel(id))}`); b.onclick = () => { ordCat = id; renderOrder(); }; chips.append(b); });
+  box.append(chips);
+  if (!ordCat) return;
+  const pl = sortPlan(ordCat), n = pl.swaps.length;
+  box.append(el('p', {}, n ? `<b>${pl.target.length} Teile, ${n === 1 ? 'ein Tausch' : n + ' Tausche'}.</b> So liegen sie danach:` : `<b>✔ Schon sortiert.</b> ${pl.target.length} Teile in der richtigen Reihenfolge.`));
+  if (pl.skipped) box.append(el('p', { className: 'warn' }, `${pl.skipped === 1 ? 'Ein Teil bleibt' : pl.skipped + ' Teile bleiben'}, wo ${pl.skipped === 1 ? 'es ist' : 'sie sind'} – ohne Fach, im gesperrten Fach, mit mehreren Fächern oder zu zweit in einem.`));
+  const ol = el('ol', { className: 'sortlist' });
+  pl.target.forEach((p, i) => ol.append(el('li', {}, `${esc(p.name)}<br><span class="mut">${whereTxt(pl.slots[i])}${pl.slots[i].part === p ? ' · bleibt' : ''}</span>`)));
+  box.append(ol);
+  if (n) { const go = el('button', { className: 'btn acc' }, '▶ Los geht’s'); go.onclick = () => { ordRun = true; ordDone = 0; ordUndo = []; lightPair(...pl.swaps[0]); renderOrder(); window.scrollTo({ top: 0 }); }; box.append(go); }
+}
+function renderSortStep(box) {
+  const left = sortPlan(ordCat).swaps, total = ordDone + left.length;
+  box.append(el('p', { className: 'lbl' }, `${esc(catLabel(ordCat))} · ${left.length ? `Tausch ${ordDone + 1} von ${total}` : 'fertig'}`));
+  box.append(el('div', { className: 'bar' }, `<i style="width:${total ? ordDone / total * 100 : 100}%"></i>`));
+  if (left.length) {
+    const [a, b] = left[0];
+    box.append(pairRow(a, 'src'), pairRow(b, 'hl'), el('p', { className: 'mut' }, 'Die beiden Schubladen tauschen, dann bestätigen.'), ...swapButtons(a, b));
+    const mx = el('div'); box.append(mx); drawMatrix(mx, { hl: pairHl(a, b) });
+  } else box.append(el('div', { className: 'empty' }, `🎉 <b>${esc(catLabel(ordCat))}</b> ist sortiert.`));
+  const back = el('button', { className: 'btn', style: 'margin-top:8px' }, left.length ? 'Pause – später weitermachen' : 'Andere Kategorie');
+  back.onclick = () => { if (ordBusy) return; if (left.length) ledsOff(); else ordCat = null; ordRun = false; renderOrder(); };
+  box.append(back);
+}
+async function doSwap(a, b, undo = false) {
+  if (ordBusy) return;
+  ordBusy = true; renderOrder();
+  const ids = x => partsAt(x).map(p => p.id), pa = [a.r, a.c], pb = [b.r, b.c];
+  let err = null;
+  try { await api('/api/swap', 'POST', { a: pa, b: pb, a_ids: ids(a), b_ids: ids(b) }); } catch (e) { err = e; }
+  if (!err) {
+    if (undo) { ordUndo.pop(); ordDone = Math.max(0, ordDone - 1); } else { ordUndo.push([pa, pb]); ordDone++; }
+    // Sofort lokal nachziehen, damit die Anzeige auch ohne Neuladen stimmt
+    const same = (u, v) => u[0] === v[0] && u[1] === v[1];
+    P.forEach(p => p.cells = (p.cells || []).map(c => same(c, pa) ? pb : same(c, pb) ? pa : c));
+    buildModel(); anchor = {};
+  }
+  await load().catch(() => { });
+  ordBusy = false;
+  if (view !== 'order') { if (view === 'shelf') renderShelf(); return; }
+  ordA = ordB = null;
+  if (err) toast(err.message, true);
+  else toast(undo ? 'Zurückgenommen – Schubladen auch zurücktauschen' : 'Gespeichert');
+  const next = ordMode === 'sort' && ordRun ? sortPlan(ordCat).swaps[0] : null;
+  if (next) lightPair(...next);
+  else if (undo && !err) lightPair(M.byRC[pa.join()], M.byRC[pb.join()]);
+  else ledsOff();
+  renderOrder();
+}
+$('#b-undo').onclick = () => { const u = ordUndo[ordUndo.length - 1]; if (u) doSwap(M.byRC[u[0].join()], M.byRC[u[1].join()], true); };
 
 // ======================================================= NEU EINSORTIEREN
 let addCat = null, vals = {}, freq = 'normal', photo = null, selImg = null, nameTouched = false;
