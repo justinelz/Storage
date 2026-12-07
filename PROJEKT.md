@@ -1,0 +1,30 @@
+# Projektstand – Übergabe für neue Chats
+
+Zum Weiterarbeiten in einem neuen Chat: dieses Repo anhängen und auf diese Datei verweisen.
+
+## Hardware & Umgebung
+- 8 Parkside-Kleinteilemagazine (je 33 Fächer: 4×8 klein + 1 großes unten), 4 nebeneinander × 2 übereinander
+- WS2812B, eine LED pro Fach, WLED auf ESP mit mehreren Ausgängen, als 2D-Matrix angelegt
+- Raster: 18 Reihen × 16 Spalten, Start oben links, Verlauf vertikal (Serpentine)
+- Magazin = 4 Spalten × 9 Reihen; unterste Reihe = großes Fach (standardmäßig gesperrt)
+- Magazin-Nummern: 1–4 unten (links → rechts), 5–8 oben
+- WLED-IP 192.168.178.67, Deko-Animation = WLED-Preset 1
+- Raspberry Pi 3B+, Docker über Portainer; Spotlight Storage läuft parallel auf Port 5000
+- Home Assistant vorhanden (Waschmaschine mit Shelly + „fertig“-Status existiert)
+- Bedienung fast nur am Android-Handy (Chrome)
+
+## Wünsche des Nutzers
+- Deutsch mit echten Umlauten, locker, kleine fertige Schritte, Umfang vor dem Bauen klären
+- Keine Abos / laufenden Kosten
+- Ziel: Einsortieren muss schnell gehen (kein Link/Bild-Raussuchen per Hand)
+
+## Phasen
+- [x] **Phase 1 – Fundament:** Server, DB, Spotlight-Import, Suche → Leuchten → zurück zur Deko, Regal-Ansicht, Detail (Menge ±, bearbeiten, umlagern, löschen), Neu-Einsortieren (Kategorien, Web-Bilder, Duplikate, Folgefach, Fach wählen), Matrix-Test, Fächer sperren
+- [ ] **Phase 2 – Einsortieren 2.0:** Ordnen-Modus (zwei Fächer blau/grün tauschen, nach Wert sortieren – gab es schon im alten `einsortieren.html`), Inventur-Modus mit Sprache („sieben“ → nächstes Fach), Etikett-/Barcode-Scan (LCSC/Mouser/Digikey), Menge beim Einsortieren optional
+- [ ] **Phase 3 – Deko:** Uhr auf der 16×18-Matrix, Animationen/Presets wählen, Zeitplan (nachts aus), Home-Assistant-Anbindung (z. B. Waschmaschine fertig → Animation) per REST
+- [ ] **Phase 4 – Extras:** Stückliste einfügen → alle Fächer leuchten, Nachbestell-Liste (Mindestbestand), Tailscale + HTTPS (nötig für Mikrofon/Kamera im Browser)
+
+## Wichtige Hinweise
+- Mikrofon/Kamera im Browser brauchen HTTPS → Tailscale `serve` oder Chrome-Flag
+- LED-Mapping in `app/grid.py` ist 1:1 von Spotlight übernommen – nicht „verbessern“, die Verkabelung hängt daran
+- WLED: Beim Leuchten Segment 0 auf fx 0 + Einzel-LEDs („i“); Rückkehr per `{"ps": preset}`

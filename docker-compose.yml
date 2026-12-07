@@ -1,0 +1,15 @@
+services:
+  regal:
+    build: .
+    image: smart-regal:latest
+    container_name: smart-regal
+    restart: unless-stopped
+    ports:
+      - "5050:5050"
+    environment:
+      - TZ=Europe/Berlin
+    volumes:
+      - regal-data:/data
+
+volumes:
+  regal-data:

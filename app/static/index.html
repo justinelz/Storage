@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1216">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Regal</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔥</text></svg>">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">🔥 <b>Regal</b></div>
+  <button class="iconbtn" id="b-restore" title="Zurück zur Deko">✨</button>
+</header>
+
+<main>
+  <!-- ============ SUCHEN ============ -->
+  <section id="v-search" class="view">
+    <div class="searchbar">
+      <span>🔎</span>
+      <input id="q" type="search" placeholder="Suchen – z. B. 10k, ESP32, M3 …" autocomplete="off" enterkeyhint="search">
+      <button class="iconbtn hidden" id="b-mic" title="Sprachsuche">🎤</button>
+    </div>
+    <div class="chips scroll" id="catfilter"></div>
+    <div id="lightall" class="hidden"><button class="btn acc" id="b-lightall">💡 Alle Treffer leuchten</button></div>
+    <div id="results"></div>
+    <div id="stats" class="stats"></div>
+  </section>
+
+  <!-- ============ REGAL ============ -->
+  <section id="v-shelf" class="view hidden">
+    <div class="card">
+      <p class="lbl">Dein Regal – antippen zum Anzeigen</p>
+      <div id="shelf"></div>
+      <div class="legend" id="shelflegend"></div>
+    </div>
+    <div class="card"><table id="magtable"></table></div>
+  </section>
+
+  <!-- ============ NEU ============ -->
+  <section id="v-add" class="view hidden">
+    <div class="card">
+      <p class="lbl">Kategorie</p>
+      <div class="cats" id="addcats"></div>
+    </div>
+    <div class="card hidden" id="addform">
+      <div id="fields"></div>
+      <div class="row">
+        <div><p class="lbl">Menge <span class="mut">(optional)</span></p><input id="qty" type="number" inputmode="numeric" min="0" placeholder="später zählen"></div>
+        <div><p class="lbl">Shop-Link</p><select id="shop"><option value="ali">AliExpress</option><option value="amz">Amazon</option></select></div>
+      </div>
+      <p class="lbl" style="margin-top:12px">Neues Magazin für diese Kategorie</p>
+      <div class="seg" id="freq"><button data-f="oft">Unten (oft)</button><button data-f="normal" class="on">Egal</button><button data-f="selten">Oben (selten)</button></div>
+      <p class="lbl" style="margin-top:12px">Bild – antippen zum Wählen</p>
+      <div class="pics" id="pics"></div>
+      <p class="mut" id="picinfo"></p>
+      <div class="photo"><img id="prev" class="hidden" alt="">
+        <label class="btn">📷 Eigenes Foto<input id="cam" type="file" accept="image/*" capture="environment" class="hidden"></label></div>
+      <p class="lbl" style="margin-top:12px">Name</p>
+      <input id="name" autocomplete="off">
+      <p class="mut" id="linkprev" style="word-break:break-all"></p>
+    </div>
+
+    <div class="card dup hidden" id="dupcard">
+      <h3>⚠️ Gibt es schon!</h3>
+      <div id="duptxt"></div>
+      <div id="dupmx"></div>
+      <button class="btn ok" id="b-addqty">＋ Menge dazubuchen</button>
+      <div class="row" style="margin-top:8px"><button class="btn" id="b-duplight">💡 Leuchten</button><button class="btn" id="b-force">Trotzdem neu</button></div>
+    </div>
+    <div class="card sim hidden" id="simcard"><p class="lbl">Ähnliches im Regal</p><div id="simlist"></div></div>
+
+    <div class="card hidden" id="slotcard">
+      <p class="lbl">Fach</p>
+      <div class="slot" id="slottxt"></div>
+      <p class="warn" id="slotwarn"></p>
+      <div id="slotmx"></div>
+      <div class="row"><button class="btn acc" id="b-pick">▦ Fach wählen</button><button class="btn" id="b-next">↻ Nächstes</button></div>
+    </div>
+    <button class="btn ok big hidden" id="b-save">✔ Eingelegt – Speichern</button>
+  </section>
+
+  <!-- ============ EINSTELLUNGEN ============ -->
+  <section id="v-settings" class="view hidden">
+    <div class="card">
+      <p class="lbl">WLED</p>
+      <div class="row"><input id="s-ip" placeholder="IP, z. B. 192.168.178.67"><button class="btn" id="b-wtest" style="flex:0 0 auto;width:auto">Testen</button></div>
+      <p class="mut" id="wstat"></p>
+      <div class="row">
+        <div><span class="mut">Leuchtdauer (s)</span><input id="s-sec" type="number" min="0" inputmode="numeric"></div>
+        <div><span class="mut">Farbe</span><input id="s-col" type="color"></div>
+      </div>
+      <div class="row">
+        <div><span class="mut">Danach zurück zu</span><select id="s-preset"></select></div>
+        <div><span class="mut">Helligkeit beim Suchen</span><select id="s-bri"><option value="0">wie Deko</option><option value="80">30 %</option><option value="160">60 %</option><option value="255">100 %</option></select></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <p class="lbl">Matrix-Test – Fach antippen</p>
+      <div class="seg" id="tapmode"><button data-m="test" class="on">💡 Testen</button><button data-m="block">🚫 Sperren</button></div>
+      <div id="testgrid"></div>
+      <p class="mut" id="testinfo">Tipp ein Fach an – es leuchtet im Regal.</p>
+      <div class="row"><button class="btn acc" id="b-run">▶ Lauflicht</button><button class="btn" id="b-stop">■ Stopp / Deko</button></div>
+    </div>
+
+    <div class="card">
+      <p class="lbl">Aufbau</p>
+      <div class="row">
+        <div><span class="mut">Reihen gesamt</span><input id="s-rows" type="number" inputmode="numeric"></div>
+        <div><span class="mut">Spalten gesamt</span><input id="s-cols" type="number" inputmode="numeric"></div>
+      </div>
+      <div class="row">
+        <div><span class="mut">Magazin Spalten</span><input id="s-mw" type="number" inputmode="numeric"></div>
+        <div><span class="mut">Magazin Reihen</span><input id="s-mh" type="number" inputmode="numeric"></div>
+      </div>
+      <div class="row">
+        <div><span class="mut">LED-Start oben/unten</span><select id="s-st"><option>Top</option><option>Bottom</option></select></div>
+        <div><span class="mut">LED-Start links/rechts</span><select id="s-sl"><option>Left</option><option>Right</option></select></div>
+      </div>
+      <span class="mut">Verlauf der LED-Kette</span>
+      <select id="s-ser"><option>Vertical</option><option>Horizontal</option></select>
+      <label class="check"><input id="s-skip" type="checkbox"> Unterste Reihe jedes Magazins (großes Fach) nicht belegen</label>
+      <span class="mut">Füllrichtung im Magazin</span>
+      <select id="s-dir">
+        <option value="row-top">Zeilenweise: oben links → rechts, dann runter</option>
+        <option value="row-bottom">Zeilenweise: unten links → rechts, dann hoch</option>
+        <option value="col">Spaltenweise: oben → unten, dann rechts</option>
+      </select>
+    </div>
+
+    <div class="card">
+      <p class="lbl">Aus Spotlight übernehmen</p>
+      <p class="mut" style="margin-top:0">Holt Raster, WLED-IP, Teile und Bilder aus Spotlight. Doppelte Namen werden übersprungen. Spotlight selbst bleibt unverändert.</p>
+      <div class="row"><input id="s-spot" placeholder="http://192.168.178.xx:5000"><button class="btn" id="b-import" style="flex:0 0 auto;width:auto">Import</button></div>
+      <p class="mut" id="impstat"></p>
+    </div>
+    <p class="mut center" id="ver"></p>
+  </section>
+</main>
+
+<nav class="bottom">
+  <button data-view="search" class="on"><b>🔎</b>Suchen</button>
+  <button data-view="shelf"><b>▦</b>Regal</button>
+  <button data-view="add"><b>＋</b>Neu</button>
+  <button data-view="settings"><b>⚙︎</b>Einstellungen</button>
+</nav>
+
+<!-- Detail-Ansicht -->
+<div class="overlay hidden" id="detail"><div class="sheet" id="detailsheet"></div></div>
+<!-- Fach-Auswahl -->
+<div class="overlay hidden" id="picker"><div class="sheet">
+  <div class="sheethead"><b id="pktitle">Fach wählen</b><button class="iconbtn" data-close="picker">✕</button></div>
+  <p class="mut" id="pkinfo">Tipp ein freies Fach an.</p>
+  <div id="pkgrid"></div>
+  <button class="btn ok hidden" id="b-pkok">✔ Dieses Fach nehmen</button>
+</div></div>
+
+<div class="toast" id="toast"></div>
+<script src="/static/cats.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

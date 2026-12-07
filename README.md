@@ -1,0 +1,47 @@
+# 🔥 Smart-Regal
+
+Eigene Lagerverwaltung für das Kleinteileregal (8 Parkside-Magazine, WS2812B über WLED).
+Läuft als Docker-Container auf dem Raspberry Pi – Ersatz für Spotlight Storage.
+
+**Was es kann (Phase 1)**
+- Suchen (auch „4k7“ findet „4.7kΩ“) → Fach leuchtet → nach X Sekunden zurück zur Deko-Animation (WLED-Preset)
+- Regal-Ansicht aller Magazine, Teile ansehen, Menge ±, bearbeiten, umlagern, löschen
+- Neu einsortieren: Kategorie + Werte antippen, Name/Link/Bild automatisch, Duplikat-Warnung, Folgefach, Fach selbst wählen
+- Matrix-Test (Fach antippen, Lauflicht), Fächer sperren
+- Import aus Spotlight (Raster, WLED-IP, Teile, Bilder)
+
+---
+
+## Installation in Portainer (einmalig)
+
+1. Portainer öffnen → **Stacks** → **+ Add stack**
+2. Name: `smart-regal`
+3. Build method: **Repository**
+4. Repository URL: `https://github.com/justinelz/Storage`
+   Repository reference: `refs/heads/main`
+   Compose path: `docker-compose.yml`
+5. Optional: **GitOps updates** einschalten (Polling, z. B. alle 5 Minuten) – dann kommen Updates automatisch.
+6. **Deploy the stack** – der erste Build dauert auf dem Pi 3B+ ein paar Minuten.
+7. Im Browser öffnen: `http://<IP-vom-Pi>:5050`
+8. In **Einstellungen → Aus Spotlight übernehmen** auf „Import“ tippen (Spotlight-Adresse ist vorausgefüllt).
+9. Unter **WLED** prüfen: „Danach zurück zu“ = dein Deko-Preset.
+
+Spotlight kann parallel weiterlaufen (Port 5000). Die Daten des Smart-Regals liegen im Docker-Volume `regal-data` und überleben Updates.
+
+## Updates
+
+- Mit GitOps: passiert automatisch.
+- Ohne: Portainer → Stacks → `smart-regal` → **Pull and redeploy**.
+
+## Sprachsuche
+
+Das Mikrofon im Browser funktioniert nur über HTTPS. Im Heimnetz (http://…) sperrt Chrome es.
+Lösung kommt mit Tailscale (Phase 4). Bis dahin in Chrome am Handy:
+`chrome://flags/#unsafely-treat-insecure-origin-as-secure` → `http://<IP-vom-Pi>:5050` eintragen → Neustart.
+
+## Technik
+
+- `app/server.py` – Flask + SQLite (`/data/regal.db`), Bilder in `/data/images`
+- `app/wled.py` – WLED-Steuerung mit Rückkehr zum Preset / gemerkten Zustand
+- `app/grid.py` – Raster → LED-Index (1:1 wie Spotlight, damit die Verkabelung passt)
+- `app/static/` – Web-App (ohne Build-Schritt)

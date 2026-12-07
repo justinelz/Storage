@@ -1,0 +1,379 @@
+"""Smart-Regal – Server.
+
+Kleiner Flask-Server mit SQLite. Liefert die Web-App aus, speichert Teile
+und Einstellungen und steuert WLED (mit Rückkehr zur Deko-Animation).
+"""
+import json
+import os
+import re
+import sqlite3
+import threading
+import time
+import urllib.parse
+import urllib.request
+import uuid
+
+from flask import Flask, jsonify, request, send_from_directory, g
+
+import grid
+from wled import Wled
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+DATA = os.environ.get("DATA_DIR", os.path.join(BASE, "..", "data"))
+IMAGES = os.path.join(DATA, "images")
+DB_PATH = os.path.join(DATA, "regal.db")
+os.makedirs(IMAGES, exist_ok=True)
+
+VERSION = "1.0.0"
+
+DEFAULT_SETTINGS = {
+    "wled_ip": "",
+    "rows": 18, "cols": 16,
+    "start_top": "Top", "start_left": "Left", "serpentine": "Vertical",
+    "mag_w": 4, "mag_h": 9, "skip_bottom": True, "fill_dir": "row-top",
+    "blocked": [],                      # Liste von [r, c]
+    "locate_seconds": 10,
+    "locate_color": "00FF00",
+    "background_color": "000000",
+    "locate_brightness": 0,             # 0 = Helligkeit nicht ändern
+    "return_preset": 1,                 # 0/leer = gemerkten Zustand wiederherstellen
+    "shop": "ali",
+}
+
+app = Flask(__name__, static_folder=None)
+
+# ---------------------------------------------------------------- Datenbank
+_db_lock = threading.Lock()
+
+
+def db():
+    if "db" not in g:
+        g.db = sqlite3.connect(DB_PATH)
+        g.db.row_factory = sqlite3.Row
+    return g.db
+
+
+@app.teardown_appcontext
+def _close(_):
+    d = g.pop("db", None)
+    if d is not None:
+        d.close()
+
+
+def init_db():
+    con = sqlite3.connect(DB_PATH)
+    con.executescript("""
+    CREATE TABLE IF NOT EXISTS parts(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        category TEXT DEFAULT '',
+        fields TEXT DEFAULT '{}',
+        qty INTEGER,
+        min_qty INTEGER,
+        links TEXT DEFAULT '[]',
+        image TEXT DEFAULT '',
+        notes TEXT DEFAULT '',
+        cells TEXT DEFAULT '[]',
+        created REAL, updated REAL
+    );
+    CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+    """)
+    con.commit()
+    con.close()
+
+
+def get_settings():
+    con = sqlite3.connect(DB_PATH)
+    rows = con.execute("SELECT key, value FROM settings").fetchall()
+    con.close()
+    s = dict(DEFAULT_SETTINGS)
+    for k, v in rows:
+        try:
+            s[k] = json.loads(v)
+        except Exception:
+            s[k] = v
+    return s
+
+
+def save_settings(upd):
+    with _db_lock:
+        con = sqlite3.connect(DB_PATH)
+        for k, v in upd.items():
+            if k in DEFAULT_SETTINGS:
+                con.execute("INSERT OR REPLACE INTO settings(key, value) VALUES(?, ?)", (k, json.dumps(v)))
+        con.commit()
+        con.close()
+
+
+def part_dict(row):
+    d = dict(row)
+    for k, default in (("fields", {}), ("links", []), ("cells", [])):
+        try:
+            d[k] = json.loads(d.get(k) or "null") or default
+        except Exception:
+            d[k] = default
+    return d
+
+
+PART_COLS = ("name", "category", "fields", "qty", "min_qty", "links", "image", "notes", "cells")
+
+
+def clean_part(data):
+    out = {}
+    for k in PART_COLS:
+        if k not in data:
+            continue
+        v = data[k]
+        if k in ("fields", "links", "cells"):
+            v = json.dumps(v if v is not None else ({} if k == "fields" else []))
+        elif k in ("qty", "min_qty"):
+            v = None if v in (None, "") else int(v)
+        else:
+            v = "" if v is None else str(v)
+        out[k] = v
+    return out
+
+
+wled = Wled(get_settings)
+
+# ---------------------------------------------------------------- Seiten
+@app.route("/")
+def index():
+    return send_from_directory(os.path.join(BASE, "static"), "index.html")
+
+
+@app.route("/static/<path:name>")
+def static_files(name):
+    resp = send_from_directory(os.path.join(BASE, "static"), name)
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+@app.route("/images/<path:name>")
+def images(name):
+    return send_from_directory(IMAGES, name, max_age=86400 * 30)
+
+
+# ---------------------------------------------------------------- API: Zustand
+@app.route("/api/state")
+def state():
+    parts = [part_dict(r) for r in db().execute("SELECT * FROM parts ORDER BY id")]
+    return jsonify({"version": VERSION, "settings": get_settings(), "parts": parts, "wled": wled.status()})
+
+
+@app.route("/api/settings", methods=["PUT"])
+def put_settings():
+    save_settings(request.get_json(force=True) or {})
+    return jsonify(get_settings())
+
+
+# ---------------------------------------------------------------- API: Teile
+@app.route("/api/parts", methods=["POST"])
+def create_part():
+    data = clean_part(request.get_json(force=True) or {})
+    if not data.get("name"):
+        return jsonify({"error": "Name fehlt"}), 400
+    now = time.time()
+    data["created"] = data["updated"] = now
+    with _db_lock:
+        cur = db().execute(f"INSERT INTO parts({','.join(data)}) VALUES({','.join('?' * len(data))})", list(data.values()))
+        db().commit()
+    row = db().execute("SELECT * FROM parts WHERE id=?", (cur.lastrowid,)).fetchone()
+    return jsonify(part_dict(row))
+
+
+@app.route("/api/parts/<int:pid>", methods=["GET", "PUT", "DELETE"])
+def one_part(pid):
+    row = db().execute("SELECT * FROM parts WHERE id=?", (pid,)).fetchone()
+    if not row:
+        return jsonify({"error": "Nicht gefunden"}), 404
+    if request.method == "GET":
+        return jsonify(part_dict(row))
+    if request.method == "DELETE":
+        with _db_lock:
+            db().execute("DELETE FROM parts WHERE id=?", (pid,))
+            db().commit()
+        return jsonify({"ok": True})
+    data = clean_part(request.get_json(force=True) or {})
+    data["updated"] = time.time()
+    with _db_lock:
+        db().execute(f"UPDATE parts SET {','.join(k + '=?' for k in data)} WHERE id=?", list(data.values()) + [pid])
+        db().commit()
+    return jsonify(part_dict(db().execute("SELECT * FROM parts WHERE id=?", (pid,)).fetchone()))
+
+
+@app.route("/api/parts/<int:pid>/qty", methods=["POST"])
+def part_qty(pid):
+    body = request.get_json(force=True) or {}
+    row = db().execute("SELECT qty FROM parts WHERE id=?", (pid,)).fetchone()
+    if not row:
+        return jsonify({"error": "Nicht gefunden"}), 404
+    if "set" in body:
+        q = None if body["set"] in (None, "") else max(0, int(body["set"]))
+    else:
+        q = max(0, (row["qty"] or 0) + int(body.get("delta", 0)))
+    with _db_lock:
+        db().execute("UPDATE parts SET qty=?, updated=? WHERE id=?", (q, time.time(), pid))
+        db().commit()
+    return jsonify({"id": pid, "qty": q})
+
+
+# ---------------------------------------------------------------- API: LEDs
+def cells_to_pixels(cells, color, s):
+    out = []
+    rows, cols = int(s["rows"]), int(s["cols"])
+    for cell in cells:
+        r, c = int(cell[0]), int(cell[1])
+        if 0 <= r < rows and 0 <= c < cols:
+            out.append((grid.led_index(r, c, s), cell[2] if len(cell) > 2 else color))
+    return out
+
+
+@app.route("/api/locate", methods=["POST"])
+def locate():
+    """Body: {cells:[[r,c],[r,c,'RRGGBB']], part_ids:[..], seconds, color}"""
+    s = get_settings()
+    body = request.get_json(force=True) or {}
+    color = (body.get("color") or s["locate_color"]).lstrip("#")
+    cells = list(body.get("cells") or [])
+    for pid in body.get("part_ids") or []:
+        row = db().execute("SELECT cells FROM parts WHERE id=?", (int(pid),)).fetchone()
+        if row:
+            cells += json.loads(row["cells"] or "[]")
+    pixels = cells_to_pixels(cells, color, s)
+    try:
+        wled.show(pixels, body.get("seconds"))
+    except Exception as e:
+        return jsonify({"error": f"WLED nicht erreichbar: {e}"}), 502
+    return jsonify({"ok": True, "leds": len(pixels)})
+
+
+@app.route("/api/leds/restore", methods=["POST"])
+def leds_restore():
+    wled.restore()
+    return jsonify({"ok": True, **wled.status()})
+
+
+@app.route("/api/wled/info")
+def wled_info():
+    try:
+        info = wled.info()
+        return jsonify({"ok": True, "name": info.get("name"), "version": info.get("ver"),
+                        "leds": (info.get("leds") or {}).get("count"), "presets": wled.presets()})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)})
+
+
+# ---------------------------------------------------------------- API: Bilder
+def _save_image_bytes(raw, ext=".jpg"):
+    name = f"{uuid.uuid4().hex[:12]}{ext}"
+    with open(os.path.join(IMAGES, name), "wb") as f:
+        f.write(raw)
+    return f"/images/{name}"
+
+
+@app.route("/api/upload", methods=["POST"])
+def upload():
+    f = request.files.get("file")
+    if not f:
+        return jsonify({"error": "Keine Datei"}), 400
+    ext = os.path.splitext(f.filename or "")[1].lower()
+    if ext not in (".jpg", ".jpeg", ".png", ".webp", ".gif"):
+        ext = ".jpg"
+    return jsonify({"path": _save_image_bytes(f.read(), ext)})
+
+
+@app.route("/api/fetch-image", methods=["POST"])
+def fetch_image():
+    """Bild aus dem Netz holen und lokal speichern."""
+    url = (request.get_json(force=True) or {}).get("url", "")
+    if not re.match(r"^https?://", url):
+        return jsonify({"error": "Ungültige URL"}), 400
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "SmartRegal/1.0"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            ctype = r.headers.get("Content-Type", "")
+            raw = r.read(8 * 1024 * 1024)
+        if not ctype.startswith("image/"):
+            return jsonify({"error": "Kein Bild"}), 400
+        ext = {"image/png": ".png", "image/webp": ".webp", "image/gif": ".gif"}.get(ctype.split(";")[0], ".jpg")
+        return jsonify({"path": _save_image_bytes(raw, ext)})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 502
+
+
+# ---------------------------------------------------------------- API: Import aus Spotlight
+def _get_json(url):
+    with urllib.request.urlopen(url, timeout=10) as r:
+        return json.loads(r.read())
+
+
+@app.route("/api/import/spotlight", methods=["POST"])
+def import_spotlight():
+    body = request.get_json(force=True) or {}
+    base = (body.get("url") or "").rstrip("/")
+    if not base.startswith("http"):
+        base = "http://" + base
+    try:
+        esps = _get_json(base + "/api/esp/")
+        items = _get_json(base + "/api/items")
+    except Exception as e:
+        return jsonify({"error": f"Spotlight nicht erreichbar: {e}"}), 502
+    if not esps:
+        return jsonify({"error": "Kein ESP in Spotlight gefunden"}), 400
+    e = esps[0]
+    geo = {"rows": int(e["rows"]), "cols": int(e["cols"]), "start_top": e["start_top"],
+           "start_left": e["start_left"], "serpentine": e["serpentine_direction"]}
+    upd = dict(geo)
+    if not get_settings().get("wled_ip"):
+        upd["wled_ip"] = e["esp_ip"]
+    save_settings(upd)
+    s = get_settings()
+    known = {r["name"].strip().lower() for r in db().execute("SELECT name FROM parts")}
+    added, skipped = 0, 0
+    for it in items:
+        name = (it.get("name") or "").strip()
+        if not name or name.lower() in known:
+            skipped += 1
+            continue
+        try:
+            pos = json.loads(it.get("position") or "[]")
+        except Exception:
+            pos = []
+        cells = []
+        for n in pos:
+            rc = grid.number_to_cell(int(n), s)
+            if rc:
+                cells.append(list(rc))
+        try:
+            tags = json.loads(it.get("tags") or "[]")
+        except Exception:
+            tags = []
+        image = it.get("image") or ""
+        if image:
+            src = image if image.startswith("http") else base + "/" + image.lstrip("/")
+            try:
+                with urllib.request.urlopen(src, timeout=10) as r:
+                    raw = r.read()
+                image = _save_image_bytes(raw, os.path.splitext(urllib.parse.urlparse(src).path)[1] or ".jpg")
+            except Exception:
+                image = src
+        links = [it["link"]] if it.get("link") else []
+        data = clean_part({"name": name, "category": tags[0] if tags else "", "qty": it.get("quantity"),
+                           "links": links, "image": image, "cells": cells, "fields": {}})
+        data["created"] = data["updated"] = time.time()
+        with _db_lock:
+            db().execute(f"INSERT INTO parts({','.join(data)}) VALUES({','.join('?' * len(data))})", list(data.values()))
+            db().commit()
+        known.add(name.lower())
+        added += 1
+    return jsonify({"ok": True, "added": added, "skipped": skipped, "geometry": geo})
+
+
+# ---------------------------------------------------------------- Start
+if __name__ == "__main__":
+    init_db()
+    from waitress import serve
+    port = int(os.environ.get("PORT", "5050"))
+    print(f"Smart-Regal {VERSION} läuft auf Port {port}")
+    serve(app, host="0.0.0.0", port=port, threads=8)
