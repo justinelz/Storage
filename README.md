@@ -44,10 +44,29 @@ Lösung kommt mit Tailscale (Phase 4). Bis dahin in Chrome am Handy:
 In der Inventur versteht das Regal Zahlen („sieben“, „hundertfünfzig“, „12 Stück“) und „weiter“, „zurück“, „leer“, „stopp“.
 Die Erkennung macht Chrome über Google, braucht also Internet.
 
+## Sprachsuche über Home Assistant
+
+„Hey Jarvis, wo ist Widerstand 10 Kiloohm?“ → Fach leuchtet, Home Assistant sagt, wo es liegt.
+
+1. In Home Assistant in der `configuration.yaml` ergänzen (gibt es `rest_command:` schon, nur den Block darunter einfügen), dann neu starten:
+
+```yaml
+rest_command:
+  regal_suche:
+    url: "http://192.168.178.98:5050/api/voice/search"
+    method: post
+    content_type: "application/json"
+    payload: "{{ {'text': text} | to_json }}"
+    timeout: 8
+```
+
+2. Automation mit Satz-Auslöser (z. B. `wo (ist|sind|liegt|liegen) [denn] {teil}`), die `rest_command.regal_suche` mit `text: "{{ trigger.sentence }}"` (ganzer Satz, damit „4,7“ heil bleibt) aufruft und `speech` aus der Antwort als Gesprächsantwort setzt.
+
 ## Technik
 
 - `app/server.py` – Flask + SQLite (`/data/regal.db`), Bilder in `/data/images`
 - `app/wled.py` – WLED-Steuerung mit Rückkehr zum Preset / gemerkten Zustand
 - `app/grid.py` – Raster → LED-Index (1:1 wie Spotlight, damit die Verkabelung passt)
+- `app/voice.py` – Sprachsuche für Home Assistant (`/api/voice/search`)
 - `app/static/inventur.js` – Inventur-Modus mit Zahlen-Erkennung
 - `app/static/` – Web-App (ohne Build-Schritt)

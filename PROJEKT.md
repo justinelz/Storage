@@ -23,6 +23,10 @@ Zum Weiterarbeiten in einem neuen Chat: dieses Repo anhängen und auf diese Date
 - [x] **Phase 2 – Einsortieren 2.0**
   - [x] **2a Ordnen:** zwei Fächer tauschen (blau/grün, auch mit leerem Fach), Kategorie nach Wert sortieren (geführt, jederzeit abbrechbar), Rückgängig
   - [x] **2b Inventur:** Ganzes Regal, Magazin oder Kategorie, alles oder nur Ungezählte → Fach leuchtet → Zifferntasten oder Sprache → nächstes Fach; Stand merken; Duplikate ohne Menge dazulegen
+- [ ] **Sprache / „Jarvis“ über Home Assistant Assist** (Google Assistant kann keine freien Sätze an eigene Apps weitergeben)
+  - [x] Suche: `/api/voice/search` im Regal; HA-Seite = `rest_command.regal_suche` + Automation „Regal: Teil suchen“ (siehe README)
+  - [ ] Test am Wandtablet (incar K07PRO, sehr günstig) und Handy; Weckwort „Hey Jarvis“ über die HA-App
+  - [ ] Inventur per Dialog (`assist_satellite.ask_question`, braucht einen Assist-Satelliten, z. B. Voice Preview Edition)
 - [ ] **Phase 3 – Deko:** Uhr auf der 16×18-Matrix, Animationen/Presets wählen, Zeitplan (nachts aus), Home-Assistant-Anbindung (z. B. Waschmaschine fertig → Animation) per REST
 - [ ] **Phase 4 – Extras:** Stückliste einfügen → alle Fächer leuchten, Nachbestell-Liste (Mindestbestand), Tailscale + HTTPS (nötig für Mikrofon/Kamera im Browser)
 - [ ] **Später / vielleicht:** Etikett-/Barcode-Scan (LCSC/Mouser/Digikey) – von Justin verschoben, erstmal nicht nötig

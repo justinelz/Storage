@@ -16,6 +16,7 @@ import uuid
 from flask import Flask, jsonify, request, send_from_directory, g
 
 import grid
+import voice
 from wled import Wled
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -24,7 +25,7 @@ IMAGES = os.path.join(DATA, "images")
 DB_PATH = os.path.join(DATA, "regal.db")
 os.makedirs(IMAGES, exist_ok=True)
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 
 DEFAULT_SETTINGS = {
     "wled_ip": "",
@@ -282,6 +283,25 @@ def locate():
     except Exception as e:
         return jsonify({"error": f"WLED nicht erreichbar: {e}"}), 502
     return jsonify({"ok": True, "leds": len(pixels)})
+
+
+@app.route("/api/voice/search", methods=["POST"])
+def voice_search():
+    """Für Home Assistant. Body: {text:"Widerstand 10 Kiloohm"} → {speech, count}. Treffer leuchten."""
+    body = request.get_json(force=True, silent=True)
+    text = str(body.get("text") or "").strip()[:200] if isinstance(body, dict) else ""
+    if not text:
+        return jsonify({"speech": "Was soll ich suchen?", "count": 0})
+    s = get_settings()
+    hits, exact = voice.search(text, [part_dict(r) for r in db().execute("SELECT * FROM parts ORDER BY id")])
+    speech = voice.answer(hits, exact, s)
+    pixels = cells_to_pixels([c for p in hits for c in p["cells"]], s["locate_color"], s)
+    if pixels:
+        try:
+            wled.show(pixels, total=int(s["rows"]) * int(s["cols"]))
+        except Exception:
+            speech += " Das Licht am Regal antwortet gerade nicht."
+    return jsonify({"speech": speech, "count": len(hits), "exact": exact, "ids": [p["id"] for p in hits]})
 
 
 @app.route("/api/leds/restore", methods=["POST"])
