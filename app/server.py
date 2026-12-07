@@ -24,7 +24,7 @@ IMAGES = os.path.join(DATA, "images")
 DB_PATH = os.path.join(DATA, "regal.db")
 os.makedirs(IMAGES, exist_ok=True)
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 
 DEFAULT_SETTINGS = {
     "wled_ip": "",
@@ -38,6 +38,7 @@ DEFAULT_SETTINGS = {
     "locate_brightness": 0,             # 0 = Helligkeit nicht ändern
     "return_preset": 1,                 # 0/leer = gemerkten Zustand wiederherstellen
     "shop": "ali",
+    "led_mapping": "xy",                # "xy" = WLED-2D-Matrix, "spotlight" = alte Spotlight-Umrechnung
 }
 
 app = Flask(__name__, static_folder=None)
@@ -242,7 +243,7 @@ def locate():
             cells += json.loads(row["cells"] or "[]")
     pixels = cells_to_pixels(cells, color, s)
     try:
-        wled.show(pixels, body.get("seconds"))
+        wled.show(pixels, body.get("seconds"), total=int(s["rows"]) * int(s["cols"]))
     except Exception as e:
         return jsonify({"error": f"WLED nicht erreichbar: {e}"}), 502
     return jsonify({"ok": True, "leds": len(pixels)})

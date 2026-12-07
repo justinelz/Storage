@@ -62,7 +62,7 @@ class Wled:
         return sorted(out, key=lambda x: x["id"])
 
     # ---------- Leuchten ----------
-    def show(self, pixels, seconds=None, background=None):
+    def show(self, pixels, seconds=None, background=None, total=None):
         """pixels: Liste von (led_index, 'RRGGBB'). seconds=0 -> bleibt an bis off()."""
         s = self.get_settings()
         ip = self._ip()
@@ -79,7 +79,9 @@ class Wled:
                         self.snapshot = _req(ip, "/json/state")
                     except Exception as e:
                         self.last_error = str(e)
-            ind = []
+            bgh = str(bg).lstrip("#").upper()
+            # Erst alle LEDs auf Hintergrund (sonst bleiben vorher gesetzte Fächer an), dann die gewünschten
+            ind = [0, int(total), bgh] if total else []
             for led, color in pixels:
                 ind += [int(led), str(color).lstrip("#").upper()]
             seg = {"id": 0, "fx": 0, "col": [hex_rgb(bg), [0, 0, 0], [0, 0, 0]], "i": ind}

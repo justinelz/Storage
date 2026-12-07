@@ -59,7 +59,16 @@ def led_from_number(pos, cfg):
 
 
 def led_index(row, col, cfg):
-    return led_from_number(cell_number(row, col, cfg), cfg)
+    """LED-Index, den WLED erwartet.
+
+    Standard ("xy"): WLED ist als 2D-Matrix angelegt und kümmert sich selbst um die
+    Verkabelung (Schlangenlinie usw.). Dann zählt WLED einfach zeilenweise:
+    Index = Reihe * Spalten + Spalte.
+    "spotlight": exakt Spotlights alte Umrechnung (nur falls WLED kein 2D nutzt).
+    """
+    if str(cfg.get("led_mapping", "xy")) == "spotlight":
+        return led_from_number(cell_number(row, col, cfg), cfg)
+    return int(row) * int(cfg["cols"]) + int(col)
 
 
 def number_to_cell(n, cfg):

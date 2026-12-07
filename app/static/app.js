@@ -546,7 +546,7 @@ function renderSettings() {
   $('#s-ip').value = S.wled_ip || ''; $('#s-sec').value = S.locate_seconds; $('#s-col').value = '#' + String(S.locate_color || '00FF00').replace('#', '');
   $('#s-bri').value = String(S.locate_brightness || 0);
   $('#s-rows').value = S.rows; $('#s-cols').value = S.cols; $('#s-mw').value = S.mag_w; $('#s-mh').value = S.mag_h;
-  $('#s-st').value = S.start_top; $('#s-sl').value = S.start_left; $('#s-ser').value = S.serpentine;
+  $('#s-map').value = S.led_mapping || 'xy'; $('#s-st').value = S.start_top; $('#s-sl').value = S.start_left; $('#s-ser').value = S.serpentine;
   $('#s-skip').checked = !!S.skip_bottom; $('#s-dir').value = S.fill_dir;
   if (!$('#s-spot').value) $('#s-spot').value = `http://${location.hostname}:5000`;
   fillPresets([]); wledTest(true);
@@ -572,7 +572,7 @@ $('#b-wtest').onclick = () => wledTest();
 bind('#s-sec', 'locate_seconds', Number); bind('#s-col', 'locate_color', v => v.replace('#', '').toUpperCase());
 bind('#s-preset', 'return_preset', Number); bind('#s-bri', 'locate_brightness', Number);
 bind('#s-rows', 'rows', Number); bind('#s-cols', 'cols', Number); bind('#s-mw', 'mag_w', Number); bind('#s-mh', 'mag_h', Number);
-bind('#s-st', 'start_top'); bind('#s-sl', 'start_left'); bind('#s-ser', 'serpentine'); bind('#s-skip', 'skip_bottom'); bind('#s-dir', 'fill_dir');
+bind('#s-map', 'led_mapping'); bind('#s-st', 'start_top'); bind('#s-sl', 'start_left'); bind('#s-ser', 'serpentine'); bind('#s-skip', 'skip_bottom'); bind('#s-dir', 'fill_dir');
 
 let tapMode = 'test', runT = null;
 $$('#tapmode button').forEach(b => b.onclick = () => { tapMode = b.dataset.m; $$('#tapmode button').forEach(x => x.classList.toggle('on', x === b)); });
