@@ -94,6 +94,14 @@ table{width:100%;border-collapse:collapse}td{padding:9px 4px;border-bottom:1px s
 .bar{height:6px;border-radius:3px;background:var(--card2);overflow:hidden;margin:8px 0 12px}.bar i{display:block;height:100%;background:var(--acc)}
 .sortlist{margin:8px 0 12px;padding-left:28px;max-height:40vh;overflow:auto}.sortlist li{padding:4px 0}
 
+/* Inventur */
+.invhead{display:flex;gap:12px;align-items:center}.invhead>div:last-child{min-width:0}
+.invhead .n{font-weight:700;font-size:17px;overflow-wrap:anywhere}
+.invnum{text-align:center;font-size:40px;font-weight:700;line-height:1.2;margin:8px 0;color:var(--acc2)}.invnum.none{color:var(--mut)}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.pad button{height:56px;border-radius:14px;background:var(--card2);border:1px solid var(--line);font-size:24px;font-weight:600;touch-action:manipulation}
+.pad button:active{background:var(--line)}.pad button.ok{background:var(--ok);color:#04150b}
+
 /* Overlays */
 .overlay{position:fixed;inset:0;z-index:30;background:#000b;display:flex;align-items:flex-end;justify-content:center;animation:fade .15s}
 .sheet{background:var(--card);width:100%;max-width:760px;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));animation:up .2s}

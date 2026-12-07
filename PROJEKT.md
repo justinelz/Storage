@@ -20,9 +20,9 @@ Zum Weiterarbeiten in einem neuen Chat: dieses Repo anhängen und auf diese Date
 
 ## Phasen
 - [x] **Phase 1 – Fundament:** Server, DB, Spotlight-Import, Suche → Leuchten → zurück zur Deko, Regal-Ansicht, Detail (Menge ±, bearbeiten, umlagern, löschen), Neu-Einsortieren (Kategorien, Web-Bilder, Duplikate, Folgefach, Fach wählen), Matrix-Test, Fächer sperren
-- [ ] **Phase 2 – Einsortieren 2.0**
+- [x] **Phase 2 – Einsortieren 2.0**
   - [x] **2a Ordnen:** zwei Fächer tauschen (blau/grün, auch mit leerem Fach), Kategorie nach Wert sortieren (geführt, jederzeit abbrechbar), Rückgängig
-  - [ ] **2b Inventur:** Magazin, Kategorie oder „nur Ungezählte“ wählen → Fach leuchtet → Zahl per großen Zifferntasten oder Sprache („sieben“, „weiter“, „zurück“, „leer“) → nächstes Fach; Stand merken. Dazu: Duplikate ohne Menge dazulegen; Fehler beheben, dass „+10“ bei ungezählten Teilen (Menge leer) 10 ergibt
+  - [x] **2b Inventur:** Ganzes Regal, Magazin oder Kategorie, alles oder nur Ungezählte → Fach leuchtet → Zifferntasten oder Sprache → nächstes Fach; Stand merken; Duplikate ohne Menge dazulegen
 - [ ] **Phase 3 – Deko:** Uhr auf der 16×18-Matrix, Animationen/Presets wählen, Zeitplan (nachts aus), Home-Assistant-Anbindung (z. B. Waschmaschine fertig → Animation) per REST
 - [ ] **Phase 4 – Extras:** Stückliste einfügen → alle Fächer leuchten, Nachbestell-Liste (Mindestbestand), Tailscale + HTTPS (nötig für Mikrofon/Kamera im Browser)
 - [ ] **Später / vielleicht:** Etikett-/Barcode-Scan (LCSC/Mouser/Digikey) – von Justin verschoben, erstmal nicht nötig
@@ -35,3 +35,4 @@ Zum Weiterarbeiten in einem neuen Chat: dieses Repo anhängen und auf diese Date
 - WLED: Beim Leuchten Segment 0 auf fx 0 + Einzel-LEDs („i“); Rückkehr per `{"ps": preset}`
 - Sortieren: Elektrischer Wert zählt nur bei Kategorien in `VALCATS` (app.js), sonst Name mit Zahlen. Teile bleiben in den Fächern ihrer Kategorie, der nächste Tausch wird immer aus dem aktuellen Stand berechnet.
 - `/api/swap` prüft, ob die App den aktuellen Inhalt kennt (`a_ids`/`b_ids`), sonst 409 – schützt vor Doppel-Tippen.
+- Menge leer (`null`) = ungezählt. Dazubuchen auf ungezählt bleibt ungezählt; Dazulegen ohne Menge setzt auf ungezählt. Der Inventur-Stand liegt im Browser (localStorage), die Mengen auf dem Server.

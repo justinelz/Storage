@@ -35,7 +35,7 @@
       <p class="lbl">Dein Regal – antippen zum Anzeigen</p>
       <div id="shelf"></div>
       <div class="legend" id="shelflegend"></div>
-      <button class="btn acc" id="b-order" style="margin-top:12px">⇄ Ordnen</button>
+      <div class="grid2" style="margin-top:12px"><button class="btn acc" id="b-order">⇄ Ordnen</button><button class="btn acc" id="b-inv">🔢 Inventur</button></div>
     </div>
     <div class="card"><table id="magtable"></table></div>
   </section>
@@ -48,6 +48,14 @@
     </div>
     <div class="card" id="orderbox"></div>
     <button class="btn hidden" id="b-undo">↩ Letzten Tausch rückgängig</button>
+  </section>
+
+  <!-- ============ INVENTUR ============ -->
+  <section id="v-inv" class="view hidden">
+    <div class="card">
+      <div class="sheethead"><b>🔢 Inventur</b><button class="iconbtn" id="b-invx" title="Inventur schließen">✕</button></div>
+      <div id="invbox"></div>
+    </div>
   </section>
 
   <!-- ============ NEU ============ -->
@@ -78,6 +86,7 @@
       <h3>⚠️ Gibt es schon!</h3>
       <div id="duptxt"></div>
       <div id="dupmx"></div>
+      <p class="mut" id="dupnote"></p>
       <button class="btn ok" id="b-addqty">＋ Menge dazubuchen</button>
       <div class="row" style="margin-top:8px"><button class="btn" id="b-duplight">💡 Leuchten</button><button class="btn" id="b-force">Trotzdem neu</button></div>
     </div>
@@ -174,5 +183,6 @@
 <div class="toast" id="toast"></div>
 <script src="/static/cats.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/inventur.js"></script>
 </body>
 </html>

@@ -24,7 +24,7 @@ IMAGES = os.path.join(DATA, "images")
 DB_PATH = os.path.join(DATA, "regal.db")
 os.makedirs(IMAGES, exist_ok=True)
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 DEFAULT_SETTINGS = {
     "wled_ip": "",
@@ -211,8 +211,10 @@ def part_qty(pid):
         return jsonify({"error": "Nicht gefunden"}), 404
     if "set" in body:
         q = None if body["set"] in (None, "") else max(0, int(body["set"]))
+    elif row["qty"] is None:
+        q = None                        # ungezählt + 10 ist immer noch ungezählt
     else:
-        q = max(0, (row["qty"] or 0) + int(body.get("delta", 0)))
+        q = max(0, row["qty"] + int(body.get("delta", 0)))
     with _db_lock:
         db().execute("UPDATE parts SET qty=?, updated=? WHERE id=?", (q, time.time(), pid))
         db().commit()

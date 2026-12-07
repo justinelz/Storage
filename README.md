@@ -8,6 +8,7 @@ Läuft als Docker-Container auf dem Raspberry Pi – Ersatz für Spotlight Stora
 - Regal-Ansicht aller Magazine, Teile ansehen, Menge ±, bearbeiten, umlagern, löschen
 - Neu einsortieren: Kategorie + Werte antippen, Name/Link/Bild automatisch, Duplikat-Warnung, Folgefach, Fach selbst wählen
 - Ordnen (Regal → ⇄ Ordnen): zwei Fächer tauschen (blau/grün) oder eine Kategorie Schritt für Schritt nach Wert sortieren, mit Rückgängig
+- Inventur (Regal → 🔢 Inventur): Fach leuchtet, Zahl tippen oder ansagen, nächstes Fach; Pause und Weitermachen auf demselben Handy
 - Matrix-Test (Fach antippen, Lauflicht), Fächer sperren
 - Import aus Spotlight (Raster, WLED-IP, Teile, Bilder)
 
@@ -34,15 +35,19 @@ Spotlight kann parallel weiterlaufen (Port 5000). Die Daten des Smart-Regals lie
 - Mit GitOps: passiert automatisch.
 - Ohne: Portainer → Stacks → `smart-regal` → **Pull and redeploy**.
 
-## Sprachsuche
+## Sprache (Suche und Inventur)
 
 Das Mikrofon im Browser funktioniert nur über HTTPS. Im Heimnetz (http://…) sperrt Chrome es.
 Lösung kommt mit Tailscale (Phase 4). Bis dahin in Chrome am Handy:
 `chrome://flags/#unsafely-treat-insecure-origin-as-secure` → `http://<IP-vom-Pi>:5050` eintragen → Neustart.
+
+In der Inventur versteht das Regal Zahlen („sieben“, „hundertfünfzig“, „12 Stück“) und „weiter“, „zurück“, „leer“, „stopp“.
+Die Erkennung macht Chrome über Google, braucht also Internet.
 
 ## Technik
 
 - `app/server.py` – Flask + SQLite (`/data/regal.db`), Bilder in `/data/images`
 - `app/wled.py` – WLED-Steuerung mit Rückkehr zum Preset / gemerkten Zustand
 - `app/grid.py` – Raster → LED-Index (1:1 wie Spotlight, damit die Verkabelung passt)
+- `app/static/inventur.js` – Inventur-Modus mit Zahlen-Erkennung
 - `app/static/` – Web-App (ohne Build-Schritt)

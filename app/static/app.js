@@ -1,5 +1,5 @@
 /* Smart-Regal – Web-App
-   Ansichten: Suchen · Regal (mit Ordnen) · Neu · Einstellungen
+   Ansichten: Suchen · Regal (mit Ordnen, Inventur → inventur.js) · Neu · Einstellungen
    Alle Daten kommen vom eigenen Server (/api/...). */
 
 // ======================================================= Grundlagen
@@ -160,13 +160,15 @@ $('#b-restore').onclick = () => api('/api/leds/restore', 'POST').then(() => toas
 let view = 'search';
 function show(v) {
   if (view === 'order') leaveOrder();
+  if (view === 'inv') leaveInv();
   view = v;
-  $$('nav.bottom button').forEach(b => b.classList.toggle('on', b.dataset.view === (v === 'order' ? 'shelf' : v)));
-  ['search', 'shelf', 'order', 'add', 'settings'].forEach(x => $('#v-' + x).classList.toggle('hidden', x !== v));
+  $$('nav.bottom button').forEach(b => b.classList.toggle('on', b.dataset.view === (v === 'order' || v === 'inv' ? 'shelf' : v)));
+  ['search', 'shelf', 'order', 'inv', 'add', 'settings'].forEach(x => $('#v-' + x).classList.toggle('hidden', x !== v));
   stopRun(false);
   if (v === 'search') renderSearch();
   if (v === 'shelf') renderShelf();
   if (v === 'order') startOrder();
+  if (v === 'inv') startInv();
   if (v === 'add') { renderAddCats(); if (addCat) refreshAdd(); }
   if (v === 'settings') renderSettings();
   window.scrollTo({ top: 0 });
@@ -272,7 +274,8 @@ function openDetail(p, light = true) {
   const minus = el('button', {}, '−'), plus = el('button', {}, '＋');
   const qi = el('input', { type: 'number', inputmode: 'numeric', value: p.qty ?? '', placeholder: 'Menge' });
   const setQ = async body => { try { const r = await api(`/api/parts/${p.id}/qty`, 'POST', body); p.qty = r.qty; qi.value = r.qty ?? ''; renderSearch(); } catch (e) { toast(e.message, true); } };
-  minus.onclick = () => setQ({ delta: -1 }); plus.onclick = () => setQ({ delta: 1 });
+  const step = d => p.qty == null ? (toast('Noch nicht gezählt – erst Menge eintippen'), qi.focus()) : setQ({ delta: d });
+  minus.onclick = () => step(-1); plus.onclick = () => step(1);
   qi.onchange = () => setQ({ set: qi.value });
   qb.append(minus, qi, plus); sh.append(qb);
   if (p.notes) sh.append(el('p', { className: 'mut' }, esc(p.notes)));
@@ -559,11 +562,12 @@ function refreshAdd() {
   $('#simcard').classList.toggle('hidden', !sim.length || !!dupPart);
   if (dupPart) {
     const x = cellOf(dupPart);
-    $('#duptxt').innerHTML = `„${esc(dupPart.name)}“ – <b>${dupPart.qty ?? '?'} Stk</b><br>liegt in ${whereHtml(x)}`;
+    $('#duptxt').innerHTML = `„${esc(dupPart.name)}“ – <b>${dupPart.qty == null ? 'noch nicht gezählt' : dupPart.qty + ' Stk'}</b><br>liegt in ${whereHtml(x)}`;
     drawMatrix($('#dupmx'), x ? { hl: { [rc(x)]: 'hl' } } : {});
     const q = parseInt($('#qty').value) || 0;
-    $('#b-addqty').textContent = q ? `＋ ${q} Stk dazubuchen` : '＋ Menge eingeben, dann dazubuchen';
-    $('#b-addqty').disabled = !q;
+    const counted = dupPart.qty != null;
+    $('#b-addqty').textContent = q && counted ? `＋ ${q} Stk dazubuchen` : '✔ Dazugelegt – später zählen';
+    $('#dupnote').textContent = !counted ? 'Bleibt ungezählt und kommt in der Inventur dran.' : q ? '' : 'Ohne Menge gilt das Fach wieder als ungezählt und kommt in der Inventur dran.';
     if (lastVibe !== dupPart.id) { lastVibe = dupPart.id; navigator.vibrate && navigator.vibrate([120, 60, 120]); locate([x]); setTimeout(() => $('#dupcard').scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); }
     return;
   }
@@ -598,8 +602,11 @@ $$('#freq button').forEach(b => b.onclick = () => { freq = b.dataset.f; $$('#fre
 $('#b-force').onclick = () => { forceNew = $('#name').value.trim(); refreshAdd(); };
 $('#b-duplight').onclick = () => dupPart && locate([cellOf(dupPart)], 0);
 $('#b-addqty').onclick = async () => {
-  const q = parseInt($('#qty').value) || 0; if (!q) return;
-  try { const r = await api(`/api/parts/${dupPart.id}/qty`, 'POST', { delta: q }); toast(`+${q} → ${r.qty} Stk „${dupPart.name}“`); await afterSave(); } catch (e) { toast(e.message, true); }
+  const q = parseInt($('#qty').value) || 0, d = dupPart; if (!d) return;
+  try {
+    const r = await api(`/api/parts/${d.id}/qty`, 'POST', q ? { delta: q } : { set: null });
+    toast(r.qty == null ? `Dazugelegt: „${d.name}“ (ungezählt)` : `+${q} → ${r.qty} Stk „${d.name}“`); await afterSave();
+  } catch (e) { toast(e.message, true); }
 };
 $('#b-save').onclick = async () => {
   const btn = $('#b-save'); btn.disabled = true;
