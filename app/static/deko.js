@@ -5,7 +5,9 @@ const pickOn = (box, v) => $$(box + ' button').forEach(b => b.classList.toggle('
 async function renderDeko() {
   pickOn('#ck-mode', S.clock_mode); pickOn('#ck-layout', S.clock_layout); pickOn('#ck-style', S.clock_style);
   $('#ck-kurz').classList.toggle('hidden', S.clock_mode !== 'kurz');
-  $('#ck-every').value = S.clock_every; $('#ck-sec').value = S.clock_seconds; $('#ck-color').value = '#' + S.clock_color;
+  $('#ck-every').value = S.clock_every; $('#ck-sec').value = S.clock_seconds; $('#ck-color').value = '#' + S.clock_color; $('#ck-color2').value = '#' + (S.clock_color2 || S.clock_color);
+  $('#ck-dim').value = S.clock_dim; $('#ck-dimrow').classList.toggle('hidden', S.clock_style !== 'dimm');
+  $('#ck-colors').classList.toggle('hidden', S.clock_style === 'stanz');
   let d;
   try { d = await api('/api/deko'); } catch (e) { $('#dk-err').textContent = e.message; return; }
   $('#dk-err').textContent = d.error || '';
@@ -34,4 +36,5 @@ const setClock = upd => saveSetting(upd).then(() => { if (view === 'deko') rende
   $$(box + ' button').forEach(b => b.onclick = () => setClock({ [key]: b.dataset.v })));
 $('#ck-every').onchange = () => setClock({ clock_every: +$('#ck-every').value });
 $('#ck-sec').onchange = () => setClock({ clock_seconds: +$('#ck-sec').value });
-$('#ck-color').onchange = () => setClock({ clock_color: $('#ck-color').value.slice(1).toUpperCase() });
+$('#ck-dim').onchange = () => setClock({ clock_dim: +$('#ck-dim').value });
+[['#ck-color', 'clock_color'], ['#ck-color2', 'clock_color2']].forEach(([id, key]) => $(id).onchange = () => setClock({ [key]: $(id).value.slice(1).toUpperCase() }));

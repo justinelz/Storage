@@ -8,40 +8,65 @@ import math
 ROWS, COLS = 18, 16
 DARK = "010101"                          # fast schwarz: deckt die Animation ab (ganz schwarz wäre durchsichtig)
 
-#        oben, oben links, oben rechts, Mitte, unten links, unten rechts, unten
-SEGS = {0: "1110111", 1: "0010010", 2: "1011101", 3: "1011011", 4: "0111010",
-        5: "1101011", 6: "1101111", 7: "1010010", 8: "1111111", 9: "1111011"}
+# Ziffern von Hand gezeichnet. Die Fächer sind breiter als hoch, deshalb sind die Ziffern schmal und hoch.
+GROSS = """
+.####. ..##.. .####. .####. ##..## ###### .####. ###### .####. .####.
+##..## .###.. ##..## ##..## ##..## ##.... ##..## ....## ##..## ##..##
+##..## ..##.. ....## ....## ##..## ##.... ##.... ....## ##..## ##..##
+##..## ..##.. ...##. ..###. ##..## #####. #####. ...##. .####. ##..##
+##..## ..##.. ..##.. ....## ###### ....## ##..## ...##. ##..## .#####
+##..## ..##.. .##... ....## ....## ....## ##..## ..##.. ##..## ....##
+##..## ..##.. ##.... ##..## ....## ##..## ##..## ..##.. ##..## ##..##
+.####. .####. ###### .####. ....## .####. .####. ..##.. .####. .####.
+"""
+SCHLANK = """
+#### ..#. #### #### #..# #### #### #### #### ####
+#..# .##. ...# ...# #..# #... #... ...# #..# #..#
+#..# ..#. ...# ...# #..# #... #... ...# #..# #..#
+#..# ..#. ...# .### #..# #### #### ..#. #### #..#
+#..# ..#. #### ...# #### ...# #..# ..#. #..# ####
+#..# ..#. #... ...# ...# ...# #..# .#.. #..# ...#
+#..# ..#. #... ...# ...# ...# #..# .#.. #..# ...#
+#### .### #### #### ...# #### #### .#.. #### ####
+"""
+KLEIN = """
+### .#. ### ### #.# ### ### ### ### ###
+#.# ##. ..# ..# #.# #.. #.. ..# #.# #.#
+#.# .#. ### .## ### ### ### .#. ### ###
+#.# .#. #.. ..# ..# ..# #.# .#. #.# ..#
+### ### ### ### ..# ### ### .#. ### ###
+"""
 
-# Breite, Höhe, Strichstärke, Positionen (Reihe, Spalte) der vier Ziffern
+
+def _font(text):
+    """Zeichnung → zehn Mengen von (Reihe, Spalte)"""
+    rows = [line.split() for line in text.split("\n") if line]
+    return [{(r, c) for r, row in enumerate(rows) for c, x in enumerate(row[n]) if x == "#"} for n in range(10)]
+
+
+# Ziffern und Positionen (Reihe, Spalte) der vier Stellen
 LAYOUTS = {
-    "gross": (6, 8, 2, [(0, 1), (0, 9), (9, 1), (9, 9)]),
-    "schlank": (5, 7, 1, [(1, 2), (1, 9), (9, 2), (9, 9)]),
-    "klein": (3, 5, 1, [(2, 0), (2, 4), (2, 9), (2, 13)]),
+    "gross": (_font(GROSS), [(0, 1), (0, 9), (9, 1), (9, 9)]),
+    "schlank": (_font(SCHLANK), [(0, 3), (0, 9), (9, 3), (9, 9)]),
+    "klein": (_font(KLEIN), [(2, 0), (2, 4), (2, 9), (2, 13)]),
 }
-STYLES = ("overlay", "rand", "dimm", "schwarz")
 
 
-def digit(n, w, h, t):
-    """Ziffer als Menge von (Reihe, Spalte)."""
-    mid = (h - t) // 2
-    bars = [(0, t, 0, w), (0, mid + t, 0, t), (0, mid + t, w - t, w), (mid, mid + t, 0, w),
-            (mid, h, 0, t), (mid, h, w - t, w), (h - t, h, 0, w)]
-    return {(r, c) for on, (r0, r1, c0, c1) in zip(SEGS[n], bars) if on == "1"
-            for r in range(r0, r1) for c in range(c0, c1)}
-
-
-def clock(hour, minute, layout="gross", style="rand", color="FFFFFF"):
-    w, h, t, places = LAYOUTS.get(layout, LAYOUTS["gross"])
-    on = {(r + r0, c + c0) for n, (r0, c0) in zip((hour // 10, hour % 10, minute // 10, minute % 10), places)
-          for r, c in digit(n, w, h, t)}
+def clock(hour, minute, layout="gross", style="rand", color="FFFFFF", color2=""):
+    """style: overlay = nur Ziffern, rand = mit dunklem Rand, stanz = dunkle Ziffern, dimm (dimmt WLED), schwarz"""
+    font, places = LAYOUTS.get(layout, LAYOUTS["gross"])
+    cols = [color, color, color2 or color, color2 or color]
+    if style == "stanz":
+        cols = [DARK] * 4
+    on = {(r + r0, c + c0): col for n, (r0, c0), col in zip((hour // 10, hour % 10, minute // 10, minute % 10), places, cols)
+          for r, c in font[n]}
     out = {}
     if style == "schwarz":
         out = {(r, c): DARK for r in range(ROWS) for c in range(COLS)}
     elif style == "rand":
-        out = {(r + a, c + b): DARK for r, c in on for a in (-1, 0, 1) for b in (-1, 0, 1)
+        out = {(r + a, c + b): DARK for r, c in on for a, b in ((-1, 0), (1, 0), (0, -1), (0, 1))
                if 0 <= r + a < ROWS and 0 <= c + b < COLS}
-    out.update({x: color for x in on})
-    return out
+    return {**out, **on}
 
 
 def _washer(angle):

@@ -29,7 +29,8 @@ Zum Weiterarbeiten in einem neuen Chat: dieses Repo anhängen und auf diese Date
   - [x] Am Handy im Browser: Inventur freihändig (Regal sagt Teil an, hört zu, bestätigt), Sprachsuche mit gesprochener Antwort
   - [ ] Inventur per Dialog am Speaker (`assist_satellite.ask_question`, braucht einen Assist-Satelliten, z. B. Voice Preview Edition)
 - [x] **Phase 3 – Deko:** Presets, Helligkeit, An/Aus; nach dem Leuchten zurück zum Zustand von vorher (auch „aus“); Uhr über der Animation; Meldungen (Waschmaschine) über Home Assistant. Kein Zeitplan: An/Aus steuert Home Assistant (`light.schlafzimmeresp`)
-  - [ ] Am echten Regal prüfen: Uhr lesbar? Welche Variante gefällt?
+  - [x] 1.5.0: Ziffern neu gezeichnet (7-Segment war am Regal schlecht lesbar), Animation voll mit dunklem Rand oder dunklen Ziffern, Dimmung einstellbar, eigene Farbe für Minuten
+  - [ ] Am echten Regal prüfen, welche Variante gefällt
 - [ ] **Phase 4 – Extras**
   - [x] Stückliste einfügen → alle Fächer leuchten oder Fach für Fach, abbuchen, Fehlendes auf die Einkaufsliste
   - [x] Nachbestell-Liste (leer, unter Mindestbestand, von Hand)

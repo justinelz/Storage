@@ -99,9 +99,12 @@
       <p class="lbl" style="margin-top:14px">Ziffern</p>
       <div class="seg" id="ck-layout"><button data-v="gross">Groß</button><button data-v="schlank">Schlank</button><button data-v="klein">Klein</button></div>
       <p class="lbl" style="margin-top:14px">Hintergrund</p>
-      <div class="chips" id="ck-style"><button class="chip" data-v="overlay">Nur Ziffern</button><button class="chip" data-v="rand">Dunkler Rand</button><button class="chip" data-v="dimm">Animation gedimmt</button><button class="chip" data-v="schwarz">Schwarz</button></div>
-      <p class="lbl">Farbe</p>
-      <input id="ck-color" type="color">
+      <div class="chips" id="ck-style"><button class="chip" data-v="overlay">Animation voll</button><button class="chip" data-v="rand">Voll + dunkler Rand</button><button class="chip" data-v="stanz">Voll + dunkle Ziffern</button><button class="chip" data-v="dimm">Animation gedimmt</button><button class="chip" data-v="schwarz">Schwarz</button></div>
+      <div id="ck-dimrow" class="hidden"><span class="mut">So hell bleibt die Animation</span><input id="ck-dim" type="range" min="5" max="80" step="5"></div>
+      <div class="row" id="ck-colors" style="margin:0">
+        <div><span class="mut">Stunden</span><input id="ck-color" type="color"></div>
+        <div><span class="mut">Minuten</span><input id="ck-color2" type="color"></div>
+      </div>
     </div>
     <div class="card"><p class="lbl">Meldung ausprobieren</p><div class="chips" id="dk-alerts" style="margin:0"></div></div>
   </section>

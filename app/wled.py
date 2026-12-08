@@ -241,8 +241,10 @@ class Wled:
         now = datetime.now(TZ)
         if mode == "kurz" and (now.minute % max(1, int(s["clock_every"])) or now.second >= int(s["clock_seconds"])):
             return None
-        return (now.hour, now.minute, s["clock_layout"], s["clock_style"], str(s["clock_color"]).lstrip("#").upper(),
-                int(s["rows"]), int(s["cols"]), s.get("led_mapping"))
+        hexa = lambda k: str(s.get(k) or "").lstrip("#").upper()
+        return {"pic": (now.hour, now.minute, s["clock_layout"], s["clock_style"], hexa("clock_color"), hexa("clock_color2")),
+                "dim": round(255 * max(5, min(100, int(s["clock_dim"]))) / 100) if s["clock_style"] == "dimm" else None,
+                "size": (int(s["rows"]), int(s["cols"])), "map": s.get("led_mapping")}
 
     def tick(self):
         s = self.get_settings()
@@ -267,7 +269,7 @@ class Wled:
                 return
             if "bm" not in rest[0]:
                 raise RuntimeError("Die Uhr braucht WLED 16 oder neuer")
-            names = [DIM, CLOCK] if want[3] == "dimm" else [CLOCK]
+            names = [DIM, CLOCK] if want["dim"] else [CLOCK]
             fits = [x["n"] for x in mine] == names and mine[0]["id"] > rest[-1]["id"]
             if fits and self.drawn == want and mine[-1].get("frz"):
                 return
@@ -276,16 +278,16 @@ class Wled:
                 mine = []
             free = max(x["id"] for x in rest) + 1
             ids = [x["id"] for x in mine] or [free + k for k in range(len(names))]
-            rows, cols = want[5], want[6]
+            rows, cols = want["size"]
             base = {"start": 0, "stop": cols, "startY": 0, "stopY": rows, "grp": 1, "spc": 0, "of": 0, "on": True, "bri": 255,
                     "fx": 0, "pal": 0, "sel": False, "rev": False, "mi": False, "rY": False, "mY": False, "tp": False}
             new = []
             for i, n in zip(ids, names):
                 if n == DIM:
-                    new.append({**base, "id": i, "n": n, "bm": 6, "col": [[64, 64, 64], [0, 0, 0], [0, 0, 0]]})
+                    new.append({**base, "id": i, "n": n, "bm": 6, "col": [[want["dim"]] * 3, [0, 0, 0], [0, 0, 0]]})
                 else:
                     ind = [0, rows * cols, "000000"]
-                    for led, col in self._pixels(bilder.clock(*want[:5]), s):
+                    for led, col in self._pixels(bilder.clock(*want["pic"]), s):
                         ind += [led, col]
                     new.append({**base, "id": i, "n": n, "bm": 16, "col": [[0, 0, 0]] * 3, "i": ind})
             body = {"seg": new}

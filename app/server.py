@@ -27,7 +27,7 @@ IMAGES = os.path.join(DATA, "images")
 DB_PATH = os.path.join(DATA, "regal.db")
 os.makedirs(IMAGES, exist_ok=True)
 
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 
 DEFAULT_SETTINGS = {
     "wled_ip": "",
@@ -42,9 +42,10 @@ DEFAULT_SETTINGS = {
     "return_preset": 1,                 # Standard-Deko, nur falls der Zustand von vorher nicht mehr zu retten ist
     "shop": "ali",
     "clock_mode": "aus",                # aus | immer | kurz (alle clock_every Minuten für clock_seconds)
-    "clock_layout": "schlank",          # gross | schlank | klein
-    "clock_style": "dimm",              # overlay | rand | dimm | schwarz
-    "clock_color": "FFFFFF",
+    "clock_layout": "gross",            # gross | schlank | klein
+    "clock_style": "dimm",              # overlay | rand | stanz | dimm | schwarz
+    "clock_color": "FFFFFF", "clock_color2": "",   # Stunden, Minuten (leer = gleiche Farbe)
+    "clock_dim": 25,                    # so hell bleibt die Animation bei „dimm“, in %
     "clock_every": 5, "clock_seconds": 15,
     "led_mapping": "xy",                # "xy" = WLED-2D-Matrix, "spotlight" = alte Spotlight-Umrechnung
 }
