@@ -12,6 +12,7 @@ mehrere Segmente. Home Assistant schaltet dann nur noch Segment 0. Der Wächter 
 Aus und nimmt die Uhr weg, damit danach auch das Einschalten wieder normal geht.
 """
 import json
+import math
 import os
 import threading
 import time
@@ -43,6 +44,19 @@ def hex_rgb(h):
     return [int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)]
 
 
+def runs(pixels):
+    """[(LED, Farbe)] → WLED-Liste für „i“, gleiche Nachbarn zusammengefasst: [0, 12, 'FF0000', …]"""
+    out, px = [], sorted((int(i), str(c).lstrip("#").upper()) for i, c in pixels)
+    k = 0
+    while k < len(px):
+        j = k + 1
+        while j < len(px) and px[j][1] == px[k][1] and px[j][0] == px[j - 1][0] + 1:
+            j += 1
+        out += [px[k][0], px[j - 1][0] + 1, px[k][1]] if j - k > 1 else [px[k][0], px[k][1]]
+        k = j
+    return out
+
+
 def own(seg):
     return seg.get("n") in (CLOCK, DIM)
 
@@ -60,6 +74,14 @@ class Wled:
         self.last_error = None
         self.drawn = None                           # was die Uhr gerade zeigt
         self.wake = threading.Event()
+        self.frame = None                           # letztes Spielbild, damit nur Änderungen gesendet werden
+        self.sunrise_gen = None
+        self.timer_file = os.path.join(os.path.dirname(backup), "timer.json")
+        try:
+            with open(self.timer_file) as f:
+                self.countdown = json.load(f)       # {"end": Zeitpunkt, "total": Sekunden, "was_off": war das Regal aus?}
+        except (OSError, ValueError):
+            self.countdown = None
 
     # ---------- Hilfen ----------
     def _ip(self):
@@ -86,7 +108,7 @@ class Wled:
         return sorted(out, key=lambda x: x["id"])
 
     # ---------- Leuchten ----------
-    def show(self, pixels, seconds=None, total=None, _gen=None):
+    def show(self, pixels, seconds=None, total=None, _gen=None, bri=None):
         """pixels: Liste von (led_index, 'RRGGBB'). seconds=0 -> bleibt an bis restore()."""
         s = self.get_settings()
         if seconds is None:
@@ -105,13 +127,11 @@ class Wled:
                 self._remember(snap)
                 self.active, self.drawn = True, None
             # Erst alle LEDs auf Hintergrund (sonst bleiben vorher gesetzte Fächer an), dann die gewünschten
-            ind = [0, int(total), bg] if total else []
-            for led, color in pixels:
-                ind += [int(led), str(color).lstrip("#").upper()]
+            ind = ([0, int(total), bg] if total else []) + runs(pixels)
             seg = {"id": 0, "on": True, "bri": 255, "fx": 0, "bm": 0, "col": [hex_rgb(bg), [0, 0, 0], [0, 0, 0]], "i": ind}
             payload = {"on": True, "tt": 0, "seg": [seg] + [{"id": i, "stop": 0} for i in others]}
-            if s.get("locate_brightness"):
-                payload["bri"] = int(s["locate_brightness"])
+            if bri or s.get("locate_brightness"):
+                payload["bri"] = int(bri or s["locate_brightness"])
             self._stop_timer()
             try:
                 self._state(payload)
@@ -210,6 +230,110 @@ class Wled:
         rows, cols = int(s["rows"]), int(s["cols"])
         return [(self.led_index(r, c, s), col) for (r, c), col in pic.items() if r < rows and c < cols]
 
+    # ---------- Spiele ----------
+    def game(self, pixels, gen=None):
+        """Ein Bild vom Handy. gen=None startet, sonst muss es die Nummer vom Start sein. Ohne Nachschub nach 10 s zurück."""
+        s = self.get_settings()
+        pixels = dict(pixels)
+        with self.lock:
+            if gen is None:
+                self.show(pixels.items(), 10, int(s["rows"]) * int(s["cols"]))
+            elif gen != self.gen or not self.active:
+                return None                         # Suche, Meldung oder Timer hat das Regal übernommen
+            else:
+                diff = [(i, c) for i, c in pixels.items() if self.frame.get(i) != c]
+                self._stop_timer()
+                self._start_timer(10)
+                if diff:
+                    self._state({"seg": [{"id": 0, "i": runs(diff)}]})
+            self.frame = pixels
+            return self.gen
+
+    # ---------- Timer ----------
+    def _save_countdown(self, c):
+        self.countdown = c
+        try:
+            if c:
+                with open(self.timer_file, "w") as f:
+                    json.dump(c, f)
+            elif os.path.exists(self.timer_file):
+                os.remove(self.timer_file)
+        except OSError:
+            pass
+
+    def start_timer(self, seconds):
+        seconds = max(5, min(24 * 3600, int(seconds)))
+        with self.lock:
+            was_off = self.countdown["was_off"] if self.countdown else not self.deko()["on"]
+            self.restore()
+            if self.active:
+                raise RuntimeError(self.last_error or "WLED antwortet nicht")
+            if was_off:
+                self._state({"on": True})
+            self._save_countdown({"end": time.time() + seconds, "total": seconds, "was_off": was_off})
+        self.wake.set()
+
+    def _off_again(self, c):
+        """Regal war vor dem Timer aus: wieder aus (oder vormerken, falls gerade etwas leuchtet)."""
+        if not c["was_off"]:
+            return
+        if self.active and self.snapshot:
+            self._remember({**self.snapshot, "on": False})
+        else:
+            st = self._state()
+            self._state({"on": False, "tt": 0, "seg": [{"id": x["id"], "stop": 0} for x in st.get("seg", []) if own(x)]})
+            self.drawn = None
+
+    def stop_timer(self):
+        with self.lock:
+            c = self.countdown
+            self._save_countdown(None)
+            if c:
+                self._off_again(c)
+        self.wake.set()
+
+    def _ring(self):
+        with self.lock:
+            c = self.countdown
+            if not c:
+                return
+            self._save_countdown(None)
+            if time.time() - c["end"] > 300:        # Pi war lange aus: nicht mehr klingeln
+                self._off_again(c)
+                return
+            self._off_again(c)
+            self.play(*bilder.alert("timer"), seconds=20)
+
+    # ---------- Sonnenaufgang ----------
+    def start_sunrise(self, seconds, hold):
+        """Langsam hell werden, danach hold Sekunden so bleiben, dann zurück. Ausschalten beendet ihn."""
+        s = self.get_settings()
+        total = int(s["rows"]) * int(s["cols"])
+        step = max(0.5, min(5, seconds / 120))
+        pic, bri = bilder.sunrise(0)
+        with self.lock:
+            self.show(self._pixels(pic, s), seconds + hold, total, bri=bri)
+            gen = self.sunrise_gen = self.gen
+
+        def run():
+            t0 = time.monotonic()
+            while (t := time.monotonic() - t0) < seconds + hold:
+                time.sleep(step if t < seconds else 5)
+                t = time.monotonic() - t0
+                try:
+                    with self.lock:
+                        if gen != self.gen:
+                            return
+                        if not self._state().get("on"):
+                            self.restore()
+                            return
+                        if t < seconds + step * 2:
+                            pic, bri = bilder.sunrise(min(1, t / seconds))
+                            self.show(self._pixels(pic, s), max(1, seconds + hold - t), total, _gen=gen, bri=bri)
+                except Exception as e:
+                    self.last_error = str(e)
+        threading.Thread(target=run, daemon=True).start()
+
     # ---------- Deko ----------
     def deko(self):
         with self.lock:
@@ -234,20 +358,31 @@ class Wled:
 
     # ---------- Uhr ----------
     def _clock_now(self, s):
-        """Was die Uhr jetzt zeigen soll, oder None."""
+        """Was Uhr oder Timer jetzt zeigen sollen, oder None."""
         mode = s.get("clock_mode")
-        if mode not in ("immer", "kurz") or int(s["rows"]) < bilder.ROWS or int(s["cols"]) < bilder.COLS:
+        if int(s["rows"]) < bilder.ROWS or int(s["cols"]) < bilder.COLS:
+            return None
+        size = {"size": (int(s["rows"]), int(s["cols"])), "map": s.get("led_mapping"), "dim": None}
+        if self.countdown:
+            left = max(0, math.ceil(self.countdown["end"] - time.time()))
+            if left < 60:                           # letzte Minute: Sekunden groß anzeigen
+                return {**size, "pic": (0, left, "gross", "rand", "FFFFFF", "FF3000")}
+            # Nur neu zeichnen, wenn wieder ein Fach ausgeht
+            n = bilder.ROWS * bilder.COLS
+            return {**size, "drain": (round(left / self.countdown["total"] * n), n)}
+        if mode not in ("immer", "kurz"):
             return None
         now = datetime.now(TZ)
         if mode == "kurz" and (now.minute % max(1, int(s["clock_every"])) or now.second >= int(s["clock_seconds"])):
             return None
         hexa = lambda k: str(s.get(k) or "").lstrip("#").upper()
         return {"pic": (now.hour, now.minute, s["clock_layout"], s["clock_style"], hexa("clock_color"), hexa("clock_color2")),
-                "dim": round(255 * max(5, min(100, int(s["clock_dim"]))) / 100) if s["clock_style"] == "dimm" else None,
-                "size": (int(s["rows"]), int(s["cols"])), "map": s.get("led_mapping")}
+                **size, "dim": round(255 * max(5, min(100, int(s["clock_dim"]))) / 100) if s["clock_style"] == "dimm" else None}
 
     def tick(self):
         s = self.get_settings()
+        if self.countdown and time.time() >= self.countdown["end"]:
+            return self._ring()
         want = self._clock_now(s)
         with self.lock:
             if self.active or (want is None and self.drawn is None and s.get("clock_mode") not in ("immer", "kurz")):
@@ -286,9 +421,8 @@ class Wled:
                 if n == DIM:
                     new.append({**base, "id": i, "n": n, "bm": 6, "col": [[want["dim"]] * 3, [0, 0, 0], [0, 0, 0]]})
                 else:
-                    ind = [0, rows * cols, "000000"]
-                    for led, col in self._pixels(bilder.clock(*want["pic"]), s):
-                        ind += [led, col]
+                    pic = bilder.drain(*want["drain"]) if "drain" in want else bilder.clock(*want["pic"])
+                    ind = [0, rows * cols, "000000"] + runs(self._pixels(pic, s))
                     new.append({**base, "id": i, "n": n, "bm": 16, "col": [[0, 0, 0]] * 3, "i": ind})
             body = {"seg": new}
             if int(st.get("ps", -1)) > 0:
@@ -316,8 +450,11 @@ class Wled:
                     self.last_error = None
             except Exception as e:
                 self.last_error = str(e)
-            self.wake.wait(2)
+            c = self.countdown
+            self.wake.wait(0.5 if c and c["end"] - time.time() < 62 else 2)
             self.wake.clear()
 
     def status(self):
-        return {"active": self.active, "error": self.last_error}
+        c = self.countdown
+        return {"active": self.active, "error": self.last_error, "sunrise": self.active and self.sunrise_gen == self.gen,
+                "timer": {"left": max(0, round(c["end"] - time.time())), "total": c["total"]} if c else None}

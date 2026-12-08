@@ -27,7 +27,7 @@ IMAGES = os.path.join(DATA, "images")
 DB_PATH = os.path.join(DATA, "regal.db")
 os.makedirs(IMAGES, exist_ok=True)
 
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 
 DEFAULT_SETTINGS = {
     "wled_ip": "",
@@ -308,8 +308,8 @@ def voice_search():
     """Für Home Assistant. Body: {text:"Widerstand 10 Kiloohm"} → {speech, count}. Treffer leuchten."""
     body = request.get_json(force=True, silent=True)
     text = str(body.get("text") or "").strip()[:200] if isinstance(body, dict) else ""
-    if text.startswith("/meldung"):     # damit Home Assistant mit dem einen rest_command auskommt
-        return alert_response(text[8:].strip())
+    if text.startswith("/"):            # Befehle, damit Home Assistant mit dem einen rest_command auskommt
+        return command(*(text[1:].split(None, 1) + [""])[:2])
     if not text:
         return jsonify({"speech": "Was soll ich suchen?", "count": 0})
     s = get_settings()
@@ -333,6 +333,64 @@ def alert_response(name):
     except Exception as e:
         return jsonify({"error": f"WLED nicht erreichbar: {e}", "speech": "Das Licht am Regal antwortet gerade nicht."}), 502
     return jsonify({"ok": True, "speech": ""})
+
+
+def command(name, arg=""):
+    """/meldung waschmaschine · /timer 10 · /timer aus · /sonnenaufgang 20 (Minuten)"""
+    name, arg = name.lower(), arg.strip().lower()
+    if name == "meldung":
+        return alert_response(arg)
+    if name not in ("timer", "sonnenaufgang"):
+        return jsonify({"error": "Befehl unbekannt", "speech": "Diesen Befehl kenne ich nicht."}), 404
+    try:
+        if arg in ("aus", "stopp", "stop"):
+            if name == "timer":
+                wled.stop_timer()
+            elif wled.status()["sunrise"]:
+                wled.restore()
+            return jsonify({"ok": True, "speech": "Gestoppt.", **wled.status()})
+        try:
+            minutes = float(arg.replace(",", ".").split()[0])
+            if not 0 < minutes <= 1440:
+                raise ValueError
+        except (ValueError, IndexError):
+            return jsonify({"error": "Minuten fehlen", "speech": "Wie viele Minuten?"}), 400
+        if name == "timer":
+            wled.start_timer(minutes * 60)
+            txt = f"{minutes:g}".replace(".", ",")
+            return jsonify({"ok": True, "speech": f"Timer läuft: {'eine Minute' if minutes == 1 else txt + ' Minuten'}.", **wled.status()})
+        wled.start_sunrise(min(minutes, 120) * 60, 15 * 60 if minutes >= 2 else 10)
+        return jsonify({"ok": True, "speech": "", **wled.status()})
+    except Exception as e:
+        return jsonify({"error": f"WLED nicht erreichbar: {e}", "speech": "Das Licht am Regal antwortet gerade nicht."}), 502
+
+
+@app.route("/api/command", methods=["POST"])
+def api_command():
+    """Body: {name:"timer", arg:"10"}"""
+    b = request.get_json(force=True) or {}
+    return command(str(b.get("name") or ""), str(b.get("arg") or ""))
+
+
+@app.route("/api/status")
+def api_status():
+    return jsonify(wled.status())
+
+
+@app.route("/api/game", methods=["POST"])
+def api_game():
+    """Spielbild vom Handy. Body: {px:"RRGGBB…" zeilenweise, gen} → {gen}. 409 = etwas anderes hat das Regal übernommen."""
+    b = request.get_json(force=True) or {}
+    s = get_settings()
+    rows, cols, px = int(s["rows"]), int(s["cols"]), str(b.get("px") or "").upper()
+    if len(px) != rows * cols * 6 or not re.fullmatch(r"[0-9A-F]+", px):
+        return jsonify({"error": "Ungültiges Bild"}), 400
+    pixels = [(grid.led_index(i // cols, i % cols, s), px[i * 6:i * 6 + 6]) for i in range(rows * cols)]
+    try:
+        gen = wled.game(pixels, b.get("gen"))
+    except Exception as e:
+        return jsonify({"error": f"WLED nicht erreichbar: {e}"}), 502
+    return jsonify({"gen": gen}) if gen is not None else (jsonify({"error": "Unterbrochen"}), 409)
 
 
 @app.route("/api/alert", methods=["POST"])

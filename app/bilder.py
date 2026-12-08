@@ -69,6 +69,28 @@ def clock(hour, minute, layout="gross", style="rand", color="FFFFFF", color2="")
     return {**out, **on}
 
 
+def drain(left, total=1):
+    """Timer: Die Fächer gehen von oben nach unten aus, übrig bleibt die Animation. left/total = Restanteil."""
+    gone = round(ROWS * COLS * (1 - max(0, min(1, left / total))))
+    return {(i // COLS, i % COLS): DARK for i in range(gone)}
+
+
+def sunrise(p):
+    """Sonnenaufgang, p = 0 … 1 → (Bild, Helligkeit 1–255)"""
+    mix = lambda a, b, t: [x + (y - x) * max(0, min(1, t)) for x, y in zip(a, b)]
+    low = mix((150, 10, 0), (255, 150, 40), p * 1.2)            # Horizont: tiefrot → warmes Gelb
+    high = mix((25, 0, 30), (255, 130, 50), p * 1.6 - 0.6)      # oben: Nacht → Morgen
+    sun, sy = mix((255, 50, 0), (255, 215, 130), p), 20 - 13 * p
+    pic = {}
+    for r in range(ROWS):
+        sky = mix(high, low, r / (ROWS - 1))
+        for c in range(COLS):
+            d = math.hypot((c - 7.5) * 1.25, r - sy)            # Fächer sind breiter als hoch
+            col = mix(sun, sky, (d - 4) / 2.5)
+            pic[r, c] = "".join(f"{int(v):02X}" for v in col)
+    return pic, max(1, round(255 * p ** 1.8))
+
+
 def _washer(angle):
     """Waschmaschine mit drehender Trommel."""
     px = {(r, c): "5A5A60" for r in range(1, 17) for c in range(2, 14)}
@@ -96,9 +118,12 @@ def alert(name):
     """→ (Bildfolge, Sekunden pro Bild) oder None."""
     if name == "waschmaschine":
         return [_washer(a) for a in range(0, 720, 45)] + [_check("00FF40"), _check("004010")] * 4, 0.35
+    if name == "timer":
+        ring = lambda k, a, b: {(r, c): (a if (min(r, c, ROWS - 1 - r, COLS - 1 - c) + k) % 4 < 2 else b) for r in range(ROWS) for c in range(COLS)}
+        return [ring(k, "FF3000", "301000") for k in (3, 2, 1, 0)], 0.3
     if name == "ok":
         return [_check("00FF40"), _check("004010")], 0.5
     return None
 
 
-ALERTS = {"waschmaschine": "Waschmaschine", "ok": "Grüner Haken"}
+ALERTS = {"waschmaschine": "Waschmaschine", "timer": "Timer fertig", "ok": "Grüner Haken"}

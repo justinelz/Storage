@@ -12,6 +12,9 @@ Läuft als Docker-Container auf dem Raspberry Pi – Ersatz für Spotlight Stora
 - Stückliste (Regal → 📋): Liste oder CSV aus KiCad/EasyEDA einfügen, alle Fächer leuchten oder Fach für Fach, Verbrauch abbuchen
 - Nachbestellen (Regal → 🛒): Leeres und alles unter Mindestbestand, dazu Fehlendes aus der Stückliste; Shop-Link, „Bestellt“, „Angekommen“
 - Deko (✨): Animation, Helligkeit, An/Aus, Uhr über der Animation (braucht WLED 16 oder neuer), Meldungen
+- Füllstand (Regal → Füllstand): jedes Fach grün, gelb (unter Mindestbestand, sonst unter 5), rot oder blau (ungezählt)
+- Was kann ich bauen? (Regal → 💡): baut aus dem Bestand eine fertige Frage für Claude, die Antwort-Stückliste lässt Fächer leuchten
+- Timer, Sonnenaufgang, Snake und Tetris (alles unter ✨ Deko)
 - Matrix-Test (Fach antippen, Lauflicht), Fächer sperren
 - Import aus Spotlight (Raster, WLED-IP, Teile, Bilder)
 
@@ -68,7 +71,9 @@ rest_command:
 
 2. Automation mit Satz-Auslöser (z. B. `wo (ist|sind|liegt|liegen) [denn] {teil}`), die `rest_command.regal_suche` mit `text: "{{ trigger.sentence }}"` (ganzer Satz, damit „4,7“ heil bleibt) aufruft und `speech` aus der Antwort als Gesprächsantwort setzt.
 
-## Meldungen über Home Assistant
+## Befehle über Home Assistant
+
+`rest_command.regal_suche` versteht als `text` auch: `/timer 10`, `/timer aus`, `/sonnenaufgang 20` (Minuten), `/sonnenaufgang aus`.
 
 `rest_command.regal_suche` mit `text: "/meldung waschmaschine"` zeigt 20 Sekunden lang eine Waschmaschine, danach kommt der Zustand von vorher zurück.
 Ohne Home Assistant: `POST /api/alert` mit `{"name": "waschmaschine"}`.

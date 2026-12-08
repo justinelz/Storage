@@ -32,10 +32,11 @@
   <!-- ============ REGAL ============ -->
   <section id="v-shelf" class="view hidden">
     <div class="card">
-      <p class="lbl">Dein Regal – antippen zum Anzeigen</p>
+      <div class="seg" id="shelfmode" style="margin-bottom:8px"><button data-m="cat" class="on">Kategorien</button><button data-m="fill">Füllstand</button></div>
       <div id="shelf"></div>
       <div class="legend" id="shelflegend"></div>
       <div class="grid2" style="margin-top:12px"><button class="btn acc" id="b-order">⇄ Ordnen</button><button class="btn acc" id="b-inv">🔢 Inventur</button><button class="btn" id="b-bom">📋 Stückliste</button><button class="btn" id="b-shop">🛒 Nachbestellen</button></div>
+      <button class="btn" id="b-ideas" style="margin-top:8px">💡 Was kann ich bauen?</button>
     </div>
     <div class="card"><table id="magtable"></table></div>
   </section>
@@ -78,6 +79,32 @@
     <div id="shopbox"></div>
   </section>
 
+  <!-- ============ BAUIDEEN ============ -->
+  <section id="v-ideas" class="view hidden">
+    <div class="card">
+      <div class="sheethead"><b>💡 Was kann ich bauen?</b><button class="iconbtn" data-go="shelf" title="Schließen">✕</button></div>
+      <p class="mut" style="margin-top:0" id="id-info"></p>
+      <p class="lbl">Worauf hast du Lust? <span class="mut">(optional)</span></p>
+      <textarea id="id-wish" rows="2" placeholder="z. B. was mit LEDs, ein Geschenk, was fürs Lager"></textarea>
+      <p class="lbl" style="margin-top:12px">Aufwand</p>
+      <div class="seg" id="id-time"><button data-v="ein Abend" class="on">Ein Abend</button><button data-v="ein Wochenende">Wochenende</button><button data-v="egal, darf auch größer sein">Egal</button></div>
+      <p class="lbl" style="margin-top:12px">Zukaufen</p>
+      <div class="seg" id="id-buy"><button data-v="nichts, nur mit dem, was da ist">Nichts</button><button data-v="ein paar Kleinigkeiten bis etwa 15 Euro" class="on">Bis 15 €</button><button data-v="egal">Egal</button></div>
+      <button class="btn acc big" id="b-idgo" style="margin:14px 0 8px">Frage kopieren und Claude öffnen</button>
+      <button class="btn" id="b-idcopy">Nur kopieren</button>
+    </div>
+    <div class="card"><p class="mut" style="margin:0">Frage in Claude einfügen und abschicken. Jede Idee kommt mit einer Stückliste. Die kopierst du in <b>📋 Stückliste</b>, dann leuchten die passenden Fächer.</p>
+      <button class="btn" data-go="bom" style="margin-top:8px">📋 Zur Stückliste</button></div>
+  </section>
+
+  <!-- ============ SPIELE ============ -->
+  <section id="v-game" class="view hidden">
+    <div class="card">
+      <div class="sheethead"><b>🎮 Spiele</b><button class="iconbtn" id="b-gamex" title="Schließen">✕</button></div>
+      <div id="gamebox"></div>
+    </div>
+  </section>
+
   <!-- ============ DEKO ============ -->
   <section id="v-deko" class="view hidden">
     <div class="card">
@@ -105,6 +132,18 @@
         <div><span class="mut">Stunden</span><input id="ck-color" type="color"></div>
         <div><span class="mut">Minuten</span><input id="ck-color2" type="color"></div>
       </div>
+    </div>
+    <div class="card">
+      <p class="lbl">Timer</p>
+      <div id="tm-run" class="hidden"><div class="invnum" id="tm-left" style="margin:0 0 8px"></div><button class="btn" id="b-tmstop">Timer stoppen</button></div>
+      <div id="tm-set"><div class="chips" id="tm-chips"></div>
+        <div class="row" style="margin:0"><input id="tm-min" type="number" inputmode="numeric" min="1" max="1440" placeholder="Minuten"><button class="btn acc" id="b-tmgo" style="flex:0 0 auto;width:auto">Start</button></div></div>
+    </div>
+    <button class="btn acc big" id="b-games">🎮 Snake &amp; Tetris</button>
+    <div class="card">
+      <p class="lbl">Sonnenaufgang</p>
+      <div class="grid2" style="margin:0"><button class="btn" data-sun="0.5">Vorschau (30 s)</button><button class="btn" data-sun="20">Jetzt, 20 Minuten</button></div>
+      <button class="btn hidden" id="b-sunstop" style="margin-top:8px">Sonnenaufgang stoppen</button>
     </div>
     <div class="card"><p class="lbl">Meldung ausprobieren</p><div class="chips" id="dk-alerts" style="margin:0"></div></div>
   </section>
@@ -240,5 +279,6 @@
 <script src="/static/inventur.js"></script>
 <script src="/static/deko.js"></script>
 <script src="/static/listen.js"></script>
+<script src="/static/spiele.js"></script>
 </body>
 </html>

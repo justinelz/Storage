@@ -163,9 +163,11 @@ function show(v) {
   if (view === 'order') leaveOrder();
   if (view === 'inv') leaveInv();
   if (view === 'bom' && v !== 'bom') ledsOff();
+  if (view === 'game') stopGame();
+  if (view === 'shelf' && shelfMode === 'fill') { shelfMode = 'cat'; if (fillLit) ledsOff(); fillLit = false; }
   view = v;
-  $$('nav.bottom button').forEach(b => b.classList.toggle('on', b.dataset.view === (['order', 'inv', 'bom', 'shop'].includes(v) ? 'shelf' : v)));
-  ['search', 'shelf', 'order', 'inv', 'bom', 'shop', 'add', 'deko', 'settings'].forEach(x => $('#v-' + x).classList.toggle('hidden', x !== v));
+  $$('nav.bottom button').forEach(b => b.classList.toggle('on', b.dataset.view === (['order', 'inv', 'bom', 'shop', 'ideas'].includes(v) ? 'shelf' : v === 'game' ? 'deko' : v)));
+  ['search', 'shelf', 'order', 'inv', 'bom', 'shop', 'ideas', 'add', 'deko', 'game', 'settings'].forEach(x => $('#v-' + x).classList.toggle('hidden', x !== v));
   stopRun(false);
   voiceIds = null;
   if (v === 'search') renderSearch();
@@ -175,7 +177,9 @@ function show(v) {
   if (v === 'add') { renderAddCats(); if (addCat) refreshAdd(); }
   if (v === 'bom') renderBom();
   if (v === 'shop') renderShop();
+  if (v === 'ideas') renderIdeas();
   if (v === 'deko') renderDeko();
+  if (v === 'game') renderGame();
   if (v === 'settings') renderSettings();
   window.scrollTo({ top: 0 });
 }
@@ -339,10 +343,32 @@ function drawPicker() {
 $('#b-pkok').onclick = () => { $('#picker').classList.add('hidden'); if (pkSel && pkCb) pkCb(pkSel); };
 
 // ======================================================= REGAL
+let shelfMode = 'cat', fillLit = false;
+// Ohne Mindestbestand gelten weniger als 5 Stück als knapp
+const FILL = [['ok', 'genug da', '00C030'], ['low', 'knapp', 'FFA000'], ['out', 'leer', 'FF0000'], ['new', 'ungezählt', '0040FF']];
+const fillOf = p => p.qty == null ? 'new' : p.qty === 0 ? 'out' : p.qty <= (p.min_qty ?? 4) ? 'low' : 'ok';
+const fillColor = id => FILL.find(f => f[0] === id)[2];
+$$('#shelfmode button').forEach(b => b.onclick = () => {
+  if (shelfMode === b.dataset.m && shelfMode === 'cat') return;
+  shelfMode = b.dataset.m; renderShelf();
+  if (shelfMode === 'fill') lightFill(FILL.map(f => f[0])); else { if (fillLit) ledsOff(); fillLit = false; }
+});
+function lightFill(ids) {
+  const cells = M.cells.filter(x => x.part && ids.includes(fillOf(x.part))).map(x => [x.r, x.c, fillColor(fillOf(x.part))]);
+  if (!cells.length) return toast('Nichts zum Anzeigen');
+  fillLit = true; locate(cells, 0, { seconds: 120 });
+}
 function renderShelf() {
+  $$('#shelfmode button').forEach(b => b.classList.toggle('on', b.dataset.m === shelfMode));
   drawMatrix($('#shelf'), { onTap: x => { if (x.part) openDetail(x.part); else { locate([x]); toast((x.blocked ? 'Gesperrt · ' : 'Frei · ') + whereTxt(x)); } } });
   const lg = $('#shelflegend'); lg.innerHTML = '';
-  [...new Set(P.map(catOf))].forEach(id => { const s = el('span', {}, catLabel(id)); s.style.setProperty('--c', catColor(id)); lg.append(s); });
+  if (shelfMode === 'fill') {
+    $$('#shelf .mx i').forEach((i, k) => { const p = M.cells[k].part; if (p) i.style.setProperty('--cc', '#' + fillColor(fillOf(p))); });
+    FILL.forEach(([id, l, col]) => {
+      const n = M.cells.filter(x => x.part && fillOf(x.part) === id).length, s = el('button', { className: 'chip' }, `<span>${n} ${l}</span>`);
+      s.firstChild.style.setProperty('--c', '#' + col); s.disabled = !n; s.onclick = () => lightFill([id]); lg.append(s);
+    });
+  } else [...new Set(P.map(catOf))].forEach(id => { const s = el('span', {}, catLabel(id)); s.style.setProperty('--c', catColor(id)); lg.append(s); });
   const t = $('#magtable'); t.innerHTML = '';
   M.mags.forEach(m => {
     const used = m.order.length - m.free.length;

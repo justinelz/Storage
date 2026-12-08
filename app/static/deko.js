@@ -8,6 +8,7 @@ async function renderDeko() {
   $('#ck-every').value = S.clock_every; $('#ck-sec').value = S.clock_seconds; $('#ck-color').value = '#' + S.clock_color; $('#ck-color2').value = '#' + (S.clock_color2 || S.clock_color);
   $('#ck-dim').value = S.clock_dim; $('#ck-dimrow').classList.toggle('hidden', S.clock_style !== 'dimm');
   $('#ck-colors').classList.toggle('hidden', S.clock_style === 'stanz');
+  renderTimer();
   let d;
   try { d = await api('/api/deko'); } catch (e) { $('#dk-err').textContent = e.message; return; }
   $('#dk-err').textContent = d.error || '';
@@ -38,3 +39,25 @@ $('#ck-every').onchange = () => setClock({ clock_every: +$('#ck-every').value })
 $('#ck-sec').onchange = () => setClock({ clock_seconds: +$('#ck-sec').value });
 $('#ck-dim').onchange = () => setClock({ clock_dim: +$('#ck-dim').value });
 [['#ck-color', 'clock_color'], ['#ck-color2', 'clock_color2']].forEach(([id, key]) => $(id).onchange = () => setClock({ [key]: $(id).value.slice(1).toUpperCase() }));
+
+// ------------------------------------------------------- Timer & Sonnenaufgang
+let tmEnd = 0, tmPoll = null;
+const cmd = async (name, arg) => { try { drawTimer(await api('/api/command', 'POST', { name, arg: String(arg) })); } catch (e) { toast(e.message, true); } };
+[3, 5, 10, 15, 30, 60].forEach(m => { const b = el('button', { className: 'chip' }, m + ' min'); b.onclick = () => cmd('timer', m); $('#tm-chips').append(b); });
+$('#b-tmgo').onclick = () => { const m = +$('#tm-min').value; if (m > 0) cmd('timer', m); else $('#tm-min').focus(); };
+$('#b-tmstop').onclick = () => cmd('timer', 'aus');
+$$('[data-sun]').forEach(b => b.onclick = () => cmd('sonnenaufgang', b.dataset.sun));
+$('#b-sunstop').onclick = () => cmd('sonnenaufgang', 'aus');
+function drawTimer(st) {
+  tmEnd = st.timer ? Date.now() + st.timer.left * 1000 : 0;
+  $('#tm-run').classList.toggle('hidden', !st.timer); $('#tm-set').classList.toggle('hidden', !!st.timer);
+  $('#b-sunstop').classList.toggle('hidden', !st.sunrise);
+  tmTick();
+}
+function tmTick() { const s = Math.max(0, Math.round((tmEnd - Date.now()) / 1000)), h = Math.floor(s / 3600), p = n => String(n).padStart(2, '0'); $('#tm-left').textContent = (h ? h + ':' + p(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ':' + p(s % 60); }
+function renderTimer() {
+  clearInterval(tmPoll); let n = 0;
+  const get = () => api('/api/status').then(drawTimer).catch(() => { });
+  get();
+  tmPoll = setInterval(() => { if (view !== 'deko') return clearInterval(tmPoll); if (document.hidden) return; if (++n % 5 === 0 || (tmEnd && Date.now() > tmEnd)) get(); else tmTick(); }, 1000);
+}

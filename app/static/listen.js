@@ -134,3 +134,31 @@ async function copyText(t) {
   catch { const a = el('textarea', { value: t }); document.body.append(a); a.select(); document.execCommand('copy'); a.remove(); }   // ohne HTTPS
   toast('Kopiert');
 }
+
+// ------------------------------------------------------- Was kann ich bauen?
+// Kostenlos: Die App baut nur die Frage, beantworten lässt man sie im eigenen Claude.
+$('#b-ideas').onclick = () => show('ideas');
+['#id-time', '#id-buy'].forEach(s => $$(s + ' button').forEach(b => b.onclick = () => $$(s + ' button').forEach(x => x.classList.toggle('on', x === b))));
+const ideaParts = () => sortParts(P.filter(p => p.qty !== 0));
+function renderIdeas() {
+  const n = ideaParts().length, few = n < 15;
+  $('#id-info').textContent = n ? `${n} ${n === 1 ? 'Teil' : 'Teile'} aus dem Regal kommen mit in die Frage.${few ? ' Mit mehr einsortierten Teilen werden die Ideen besser.' : ''}` : 'Im Regal ist noch nichts. Erst einsortieren, dann gibt es Ideen.';
+  $('#b-idgo').disabled = $('#b-idcopy').disabled = !n;
+}
+function ideaText() {
+  const by = {}; ideaParts().forEach(p => (by[catLabel(catOf(p))] ||= []).push(p.name + (p.qty == null ? '' : ` (${p.qty} Stück)`)));
+  const pick = s => $(s + ' .on').dataset.v, wish = $('#id-wish').value.trim();
+  return `Ich habe ein Regal mit Elektronik-Teilen und suche Bastelprojekte. Schlag mir 5 verschiedene vor, die zu meinem Bestand passen.
+
+Aufwand: ${pick('#id-time')}
+Zukaufen: ${pick('#id-buy')}
+${wish ? `Worauf ich Lust habe: ${wish}\n` : ''}Werkzeug zum Löten und ein 3D-Drucker sind da.
+
+Schreib zu jedem Projekt kurz: was es kann, was daran Spaß macht, wie schwer es ist und was ich zukaufen müsste. Sei ehrlich, wenn etwas mit meinen Teilen nicht gut geht. Keine Schaltungen direkt an 230 V.
+Häng an jedes Projekt eine Stückliste als Codeblock an, eine Zeile pro Teil, genau in der Form „3x Widerstand 10k“. Nimm für vorhandene Teile die Namen aus meiner Liste.
+
+Mein Bestand (ohne Zahl = da, aber nicht gezählt):
+${Object.entries(by).map(([c, l]) => `${c}: ${l.join('; ')}`).join('\n')}`;
+}
+$('#b-idcopy').onclick = () => copyText(ideaText());
+$('#b-idgo').onclick = () => { copyText(ideaText()); window.open('https://claude.ai/new', '_blank', 'noopener'); };

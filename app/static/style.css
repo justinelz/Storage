@@ -130,3 +130,11 @@ input[type=range]{padding:0;border:0;background:none;height:36px;accent-color:va
 .item .acts{display:flex;gap:6px;margin-top:8px}.item .acts .btn{padding:8px 6px;font-size:14px;text-decoration:none;color:inherit}
 .item select{margin-top:8px;font-size:14px;padding:8px}
 .badge.ok{border-color:#1d6b42;color:#6fe0a3}.badge.bad{border-color:#7a2b2e;color:#ff9a9d}
+.legend .chip{color:var(--txt)}.legend .chip:disabled{opacity:.4}
+
+/* Spiele */
+#gameboard{display:block;width:100%;max-height:46vh;object-fit:contain;border-radius:8px;touch-action:none}
+.gpad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px;grid-template-areas:"pause up drop" "left down right";user-select:none;-webkit-user-select:none}
+.gpad button{height:68px;border-radius:16px;background:var(--card2);border:1px solid var(--line);font-size:26px;touch-action:none}
+.gpad button:active{background:var(--acc)}
+.g-up{grid-area:up}.g-down{grid-area:down}.g-left{grid-area:left}.g-right{grid-area:right}.g-drop{grid-area:drop}.g-pause{grid-area:pause}

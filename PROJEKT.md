@@ -35,6 +35,11 @@ Zum Weiterarbeiten in einem neuen Chat: dieses Repo anhängen und auf diese Date
   - [x] Stückliste einfügen → alle Fächer leuchten oder Fach für Fach, abbuchen, Fehlendes auf die Einkaufsliste
   - [x] Nachbestell-Liste (leer, unter Mindestbestand, von Hand)
   - [ ] Tailscale + HTTPS (von Justin hinten angestellt; bis dahin Chrome-Freigabe fürs Mikrofon)
+- [ ] **Phase 5 – Spielereien (1.6.0)**
+  - [x] Füllstand-Ansicht (grün/gelb/rot/blau), Timer (Regal leert sich), Snake und Tetris, Sonnenaufgang, „Was kann ich bauen?“ (Frage für das eigene Claude, keine API-Kosten)
+  - [ ] Timer an Home Assistant koppeln (Befehl gibt es: `/timer 10`, fehlt noch: Sprachbefehl, Durchsage am Ende)
+  - [ ] Sonnenaufgang: Automation „Regal: Sonnenaufgang vor dem Wecker“ ist angelegt, aber aus – Justin schaltet sie ein
+  - [ ] Musik-Visualizer: braucht einen Audioeingang (z. B. I2S-Mikrofon am ESP), WLED bringt die Effekte mit
 - [ ] **Später / vielleicht:** Etikett-/Barcode-Scan (LCSC/Mouser/Digikey) – von Justin verschoben, erstmal nicht nötig
 
 ## Wichtige Hinweise
@@ -45,7 +50,9 @@ Zum Weiterarbeiten in einem neuen Chat: dieses Repo anhängen und auf diese Date
 - WLED: Beim Leuchten Segment 0 auf fx 0 + Einzel-LEDs („i“). Vorher wird `/json/state` gemerkt (auch in `/data/wled-vorher.json`, falls der Container neu startet) und danach zurückgespielt; `pd` sorgt dafür, dass das Preset als aktiv markiert bleibt.
 - Uhr: eigenes Segment `regal-uhr` über der Animation, Mischmodus 16 (Stencil, Schwarz = durchsichtig, ab WLED 16), dazu bei „gedimmt“ `regal-dimmer` (Modus 6, Multiplizieren). `Wled.tick()` prüft alle 2 s.
 - **Falle Home Assistant:** Bei mehreren Segmenten schaltet `light.schlafzimmeresp` nur Segment 0. `tick()` erkennt das, schaltet WLED ganz aus und entfernt die Uhr-Segmente.
-- `/api/voice/search` versteht auch `/meldung waschmaschine`, damit Home Assistant mit dem vorhandenen `rest_command.regal_suche` auskommt.
+- Timer läuft über dieselbe Ebene wie die Uhr (`tick()`), überlebt also Suche und Neustart (`/data/timer.json`). Sonnenaufgang, Meldungen und Spiele übernehmen dagegen das ganze Regal; jede Suche beendet sie (`gen` zählt hoch).
+- Spiele laufen im Browser (`spiele.js`), der Server schickt nur geänderte LEDs an WLED. Ohne neues Bild geht das Regal nach 10 s zurück.
+- `/api/voice/search` versteht auch Befehle (`/meldung waschmaschine`, `/timer 10`, `/timer aus`, `/sonnenaufgang 20`), damit Home Assistant mit dem vorhandenen `rest_command.regal_suche` auskommt.
 - Sortieren: Elektrischer Wert zählt nur bei Kategorien in `VALCATS` (app.js), sonst Name mit Zahlen. Teile bleiben in den Fächern ihrer Kategorie, der nächste Tausch wird immer aus dem aktuellen Stand berechnet.
 - `/api/swap` prüft, ob die App den aktuellen Inhalt kennt (`a_ids`/`b_ids`), sonst 409 – schützt vor Doppel-Tippen.
 - Menge leer (`null`) = ungezählt. Dazubuchen auf ungezählt bleibt ungezählt; Dazulegen ohne Menge setzt auf ungezählt. Der Inventur-Stand liegt im Browser (localStorage), die Mengen auf dem Server.
