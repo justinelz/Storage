@@ -1,16 +1,29 @@
-"""WLED-Steuerung mit automatischer Rückkehr zur Deko-Animation.
+"""WLED-Steuerung: Fächer leuchten, Meldungen, Uhr – und danach zurück zu dem, was vorher war.
 
 Ablauf beim Leuchten:
-  1. Beim ersten Leuchten wird gemerkt, was WLED gerade macht (falls kein Preset eingestellt).
-  2. Segment auf "Solid" + Hintergrundfarbe, gewünschte LEDs einzeln setzen.
-  3. Nach X Sekunden: Preset (z. B. 1) wieder aktivieren oder den gemerkten Zustand zurückspielen.
+  1. Beim ersten Leuchten wird gemerkt, was WLED gerade macht (Animation, Helligkeit, an oder aus).
+  2. Segment 0 auf "Solid", gewünschte LEDs einzeln setzen, alle anderen Segmente weg.
+  3. Nach X Sekunden wird der gemerkte Zustand zurückgespielt. War das Regal aus, geht es wieder aus.
 Weitere Leucht-Befehle während der Wartezeit verlängern nur den Timer.
+
+Die Uhr ist ein eigenes WLED-Segment über der Animation (Mischmodus "Stencil": Schwarz ist durchsichtig,
+gibt es ab WLED 16). Ein Wächter schaut alle 2 s nach, ob sie noch stimmt. Solange sie da ist, hat WLED
+mehrere Segmente. Home Assistant schaltet dann nur noch Segment 0. Der Wächter macht daraus ein echtes
+Aus und nimmt die Uhr weg, damit danach auch das Einschalten wieder normal geht.
 """
 import json
+import os
 import threading
+import time
 import urllib.request
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import bilder
 
 TIMEOUT = 3
+CLOCK, DIM = "regal-uhr", "regal-dimmer"
+TZ = ZoneInfo(os.environ.get("TZ") or "Europe/Berlin")
 
 
 def _req(ip, path, body=None):
@@ -30,100 +43,279 @@ def hex_rgb(h):
     return [int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)]
 
 
+def own(seg):
+    return seg.get("n") in (CLOCK, DIM)
+
+
 class Wled:
-    def __init__(self, get_settings):
+    def __init__(self, get_settings, led_index, backup):
         self.get_settings = get_settings
-        self.lock = threading.Lock()
+        self.led_index = led_index                  # (Reihe, Spalte, Einstellungen) -> LED-Nummer
+        self.backup = backup                        # Datei: gemerkter Zustand, falls der Container mittendrin neu startet
+        self.lock = threading.RLock()
         self.timer = None
         self.active = False
         self.snapshot = None
+        self.gen = 0                                # zählt Leucht-Befehle, damit alte Timer und Meldungen nichts mehr anrichten
         self.last_error = None
+        self.drawn = None                           # was die Uhr gerade zeigt
+        self.wake = threading.Event()
 
     # ---------- Hilfen ----------
     def _ip(self):
-        return (self.get_settings().get("wled_ip") or "").strip()
-
-    def info(self):
-        ip = self._ip()
+        ip = (self.get_settings().get("wled_ip") or "").strip()
         if not ip:
             raise RuntimeError("Keine WLED-IP eingestellt")
-        return _req(ip, "/json/info")
+        return ip
+
+    def _state(self, body=None):
+        return _req(self._ip(), "/json/state", body)
+
+    def info(self):
+        return _req(self._ip(), "/json/info")
 
     def presets(self):
-        ip = self._ip()
         try:
-            data = _req(ip, "/presets.json")
+            data = _req(self._ip(), "/presets.json")
         except Exception:
             return []
         out = []
         for k, v in data.items():
-            if k != "0" and isinstance(v, dict):
+            if k != "0" and isinstance(v, dict) and v:
                 out.append({"id": int(k), "name": v.get("n") or f"Preset {k}"})
         return sorted(out, key=lambda x: x["id"])
 
     # ---------- Leuchten ----------
-    def show(self, pixels, seconds=None, background=None, total=None):
-        """pixels: Liste von (led_index, 'RRGGBB'). seconds=0 -> bleibt an bis off()."""
+    def show(self, pixels, seconds=None, total=None, _gen=None):
+        """pixels: Liste von (led_index, 'RRGGBB'). seconds=0 -> bleibt an bis restore()."""
         s = self.get_settings()
-        ip = self._ip()
-        if not ip:
-            raise RuntimeError("Keine WLED-IP eingestellt")
         if seconds is None:
             seconds = float(s.get("locate_seconds", 10))
-        bg = background or s.get("background_color", "000000")
+        bg = str(s.get("background_color", "000000")).lstrip("#").upper()
         with self.lock:
+            if _gen is not None and _gen != self.gen:
+                return False                        # Meldung wurde inzwischen von etwas anderem abgelöst
+            if _gen is None:
+                self.gen += 1
+            others = []
             if not self.active:
-                self.snapshot = None
-                if not s.get("return_preset"):
-                    try:
-                        self.snapshot = _req(ip, "/json/state")
-                    except Exception as e:
-                        self.last_error = str(e)
-            bgh = str(bg).lstrip("#").upper()
+                snap = self._state()
+                others = [x["id"] for x in snap.get("seg", []) if x.get("id")]
+                snap["seg"] = [x for x in snap.get("seg", []) if not own(x)]
+                self._remember(snap)
+                self.active, self.drawn = True, None
             # Erst alle LEDs auf Hintergrund (sonst bleiben vorher gesetzte Fächer an), dann die gewünschten
-            ind = [0, int(total), bgh] if total else []
+            ind = [0, int(total), bg] if total else []
             for led, color in pixels:
                 ind += [int(led), str(color).lstrip("#").upper()]
-            seg = {"id": 0, "fx": 0, "col": [hex_rgb(bg), [0, 0, 0], [0, 0, 0]], "i": ind}
-            payload = {"on": True, "seg": seg, "transition": 0}
+            seg = {"id": 0, "on": True, "bri": 255, "fx": 0, "bm": 0, "col": [hex_rgb(bg), [0, 0, 0], [0, 0, 0]], "i": ind}
+            payload = {"on": True, "tt": 0, "seg": [seg] + [{"id": i, "stop": 0} for i in others]}
             if s.get("locate_brightness"):
                 payload["bri"] = int(s["locate_brightness"])
-            _req(ip, "/json/state", payload)
-            self.active = True
-            if self.timer:
-                self.timer.cancel()
-                self.timer = None
-            if seconds and seconds > 0:
-                self.timer = threading.Timer(seconds, self.restore)
-                self.timer.daemon = True
-                self.timer.start()
-
-    def restore(self):
-        """Zurück zur Deko (Preset oder gemerkter Zustand)."""
-        s = self.get_settings()
-        ip = self._ip()
-        with self.lock:
-            if self.timer:
-                self.timer.cancel()
-                self.timer = None
+            self._stop_timer()
             try:
-                preset = s.get("return_preset")
-                if preset:
-                    _req(ip, "/json/state", {"ps": int(preset)})
-                elif self.snapshot:
-                    snap = self.snapshot
-                    if snap.get("ps", -1) and int(snap.get("ps", -1)) > 0:
-                        _req(ip, "/json/state", {"ps": int(snap["ps"])})
-                    else:
-                        body = {k: snap[k] for k in ("on", "bri", "transition", "seg") if k in snap}
-                        _req(ip, "/json/state", body)
-                else:
-                    _req(ip, "/json/state", {"on": False})
+                self._state(payload)
+            finally:
+                # Auch nach einem Fehler: WLED kann den Befehl trotzdem bekommen haben
+                if seconds and seconds > 0:
+                    self._start_timer(seconds)
+            return True
+
+    def _remember(self, snap):
+        self.snapshot = snap
+        try:
+            if snap is None:
+                if os.path.exists(self.backup):
+                    os.remove(self.backup)
+            else:
+                with open(self.backup, "w") as f:
+                    json.dump(snap, f)
+        except OSError:
+            pass
+
+    def _stop_timer(self):
+        if self.timer:
+            self.timer.cancel()
+            self.timer = None
+
+    def _start_timer(self, seconds):
+        self.timer = threading.Timer(seconds, self.restore, kwargs={"_gen": self.gen})
+        self.timer.daemon = True
+        self.timer.start()
+
+    def restore(self, _gen=None):
+        """Zurück zu dem, was vor dem Leuchten lief."""
+        with self.lock:
+            if _gen is not None and _gen != self.gen:
+                return
+            self.gen += 1
+            self._stop_timer()
+            if not self.active:
+                return
+            try:
+                # Wurde das Regal inzwischen ausgeschaltet (z. B. über Home Assistant), bleibt es aus
+                on = bool(self.snapshot.get("on")) and bool(self._state().get("on"))
+                self._state(self._back(self.snapshot, on))
                 self.last_error = None
             except Exception as e:
                 self.last_error = str(e)
+                self._start_timer(15)               # WLED gerade weg: Zustand behalten, gleich nochmal
+                return
             self.active = False
-            self.snapshot = None
+            self._remember(None)
+        self.wake.set()
+
+    def _back(self, snap, on):
+        segs = [{k: v for k, v in x.items() if k not in ("len", "lc")} for x in snap.get("seg", [])]
+        # Einzel-LEDs von früher lassen sich nicht zurückholen, dann lieber die Standard-Deko
+        lost = not segs or (segs[0].get("frz") and segs[0].get("fx") == 0)
+        preset = self.get_settings().get("return_preset")
+        if on and int(snap.get("pl", -1)) > 0:
+            return {"on": True, "ps": int(snap["pl"])}
+        if on and lost and preset:
+            return {"on": True, "ps": int(preset)}
+        if lost:
+            return {"on": False}
+        body = {"on": on, "bri": snap.get("bri", 128), "seg": segs}
+        if not on:
+            body["tt"] = 0                          # sonst blitzt die Animation beim Ausgehen kurz auf
+        if int(snap.get("ps", -1)) > 0:
+            body["pd"] = int(snap["ps"])            # WLED (und Home Assistant) zeigen das Preset weiter als aktiv
+        return body
+
+    # ---------- Meldung ----------
+    def play(self, frames, step, seconds):
+        """Bildfolge abspielen, danach zurück. Läuft im Hintergrund, jedes Leuchten bricht sie ab."""
+        s = self.get_settings()
+        total = int(s["rows"]) * int(s["cols"])
+        pics = [self._pixels(f, s) for f in frames]
+        self.show(pics[0], seconds, total)
+        with self.lock:
+            gen = self.gen
+
+        def run():
+            end, k = time.monotonic() + seconds, 1
+            while time.monotonic() < end:
+                time.sleep(step)
+                try:
+                    # Jedes Bild stellt den Timer neu, das letzte lässt ihn kurz danach auslösen
+                    if not self.show(pics[k % len(pics)], max(1, end - time.monotonic()), total, _gen=gen):
+                        return
+                except Exception as e:
+                    self.last_error = str(e)
+                k += 1
+        threading.Thread(target=run, daemon=True).start()
+
+    def _pixels(self, pic, s):
+        rows, cols = int(s["rows"]), int(s["cols"])
+        return [(self.led_index(r, c, s), col) for (r, c), col in pic.items() if r < rows and c < cols]
+
+    # ---------- Deko ----------
+    def deko(self):
+        with self.lock:
+            st = self.snapshot if self.active and self.snapshot else self._state()
+        return {"on": bool(st.get("on")), "bri": st.get("bri"), "preset": st.get("ps"), "active": self.active}
+
+    def set_deko(self, on=None, bri=None, preset=None):
+        with self.lock:
+            self.restore()
+            if self.active:
+                raise RuntimeError(self.last_error or "WLED antwortet nicht")
+            body = {}
+            if bri is not None:
+                body.update(on=True, bri=max(1, min(255, int(bri))))
+            if preset is not None:
+                body.update(on=True, ps=int(preset))
+            if on is not None:
+                body["on"] = bool(on)
+            if body:
+                self._state(body)
+        self.wake.set()
+
+    # ---------- Uhr ----------
+    def _clock_now(self, s):
+        """Was die Uhr jetzt zeigen soll, oder None."""
+        mode = s.get("clock_mode")
+        if mode not in ("immer", "kurz") or int(s["rows"]) < bilder.ROWS or int(s["cols"]) < bilder.COLS:
+            return None
+        now = datetime.now(TZ)
+        if mode == "kurz" and (now.minute % max(1, int(s["clock_every"])) or now.second >= int(s["clock_seconds"])):
+            return None
+        return (now.hour, now.minute, s["clock_layout"], s["clock_style"], str(s["clock_color"]).lstrip("#").upper(),
+                int(s["rows"]), int(s["cols"]), s.get("led_mapping"))
+
+    def tick(self):
+        s = self.get_settings()
+        want = self._clock_now(s)
+        with self.lock:
+            if self.active or (want is None and self.drawn is None and s.get("clock_mode") not in ("immer", "kurz")):
+                return
+            st = self._state()
+            segs = st.get("seg", [])
+            mine = [x for x in segs if own(x)]
+            rest = [x for x in segs if not own(x)]
+            gone = [{"id": x["id"], "stop": 0} for x in mine]
+            main_on = bool(rest) and rest[0].get("on", True)
+            if st.get("on") and mine and not main_on:
+                self._state({"on": False, "tt": 0, "seg": gone + [{"id": rest[0]["id"], "on": True}]})
+                self.drawn = None
+                return
+            if want is None or not st.get("on") or not main_on:
+                if mine:
+                    self._state({"seg": gone})
+                self.drawn = None
+                return
+            if "bm" not in rest[0]:
+                raise RuntimeError("Die Uhr braucht WLED 16 oder neuer")
+            names = [DIM, CLOCK] if want[3] == "dimm" else [CLOCK]
+            fits = [x["n"] for x in mine] == names and mine[0]["id"] > rest[-1]["id"]
+            if fits and self.drawn == want and mine[-1].get("frz"):
+                return
+            if mine and not fits:
+                self._state({"seg": gone})
+                mine = []
+            free = max(x["id"] for x in rest) + 1
+            ids = [x["id"] for x in mine] or [free + k for k in range(len(names))]
+            rows, cols = want[5], want[6]
+            base = {"start": 0, "stop": cols, "startY": 0, "stopY": rows, "grp": 1, "spc": 0, "of": 0, "on": True, "bri": 255,
+                    "fx": 0, "pal": 0, "sel": False, "rev": False, "mi": False, "rY": False, "mY": False, "tp": False}
+            new = []
+            for i, n in zip(ids, names):
+                if n == DIM:
+                    new.append({**base, "id": i, "n": n, "bm": 6, "col": [[64, 64, 64], [0, 0, 0], [0, 0, 0]]})
+                else:
+                    ind = [0, rows * cols, "000000"]
+                    for led, col in self._pixels(bilder.clock(*want[:5]), s):
+                        ind += [led, col]
+                    new.append({**base, "id": i, "n": n, "bm": 16, "col": [[0, 0, 0]] * 3, "i": ind})
+            body = {"seg": new}
+            if int(st.get("ps", -1)) > 0:
+                body["pd"] = st["ps"]
+            self._state(body)
+            self.drawn = want
+
+    def watch(self):
+        """Läuft dauerhaft im Hintergrund."""
+        if os.path.exists(self.backup):             # Neustart mitten im Leuchten: erst aufräumen
+            try:
+                with open(self.backup) as f:
+                    self.snapshot = json.load(f)
+                self.active = True
+                self.restore()
+            except Exception as e:
+                self.last_error = str(e)
+                self.active = False
+                self._remember(None)
+        self.drawn = "?"                            # einmal nachsehen, ob noch eine alte Uhr da ist
+        while True:
+            try:
+                self.tick()
+                if not self.active:
+                    self.last_error = None
+            except Exception as e:
+                self.last_error = str(e)
+            self.wake.wait(2)
+            self.wake.clear()
 
     def status(self):
         return {"active": self.active, "error": self.last_error}

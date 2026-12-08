@@ -12,7 +12,7 @@
 <body>
 <header class="top">
   <div class="brand">🔥 <b>Regal</b></div>
-  <button class="iconbtn" id="b-restore" title="Zurück zur Deko">✨</button>
+  <button class="iconbtn" id="b-restore" title="Leuchten beenden">↩</button>
 </header>
 
 <main>
@@ -35,7 +35,7 @@
       <p class="lbl">Dein Regal – antippen zum Anzeigen</p>
       <div id="shelf"></div>
       <div class="legend" id="shelflegend"></div>
-      <div class="grid2" style="margin-top:12px"><button class="btn acc" id="b-order">⇄ Ordnen</button><button class="btn acc" id="b-inv">🔢 Inventur</button></div>
+      <div class="grid2" style="margin-top:12px"><button class="btn acc" id="b-order">⇄ Ordnen</button><button class="btn acc" id="b-inv">🔢 Inventur</button><button class="btn" id="b-bom">📋 Stückliste</button><button class="btn" id="b-shop">🛒 Nachbestellen</button></div>
     </div>
     <div class="card"><table id="magtable"></table></div>
   </section>
@@ -56,6 +56,54 @@
       <div class="sheethead"><b>🔢 Inventur</b><button class="iconbtn" id="b-invx" title="Inventur schließen">✕</button></div>
       <div id="invbox"></div>
     </div>
+  </section>
+
+  <!-- ============ STÜCKLISTE ============ -->
+  <section id="v-bom" class="view hidden">
+    <div class="card">
+      <div class="sheethead"><b>📋 Stückliste</b><button class="iconbtn" data-go="shelf" title="Schließen">✕</button></div>
+      <textarea id="bomtext" rows="5" placeholder="Eine Zeile pro Teil, z. B.&#10;3x 10k&#10;2x 100nF&#10;LED rot 5 mm x4&#10;oder Tabelle aus KiCad / EasyEDA"></textarea>
+      <div class="row" style="margin:8px 0 0"><button class="btn acc" id="b-bomgo">Im Regal suchen</button>
+        <label class="btn">📂 CSV öffnen<input id="bomfile" type="file" accept=".csv,.txt,.tsv,text/*" class="hidden"></label></div>
+    </div>
+    <div id="bombox"></div>
+  </section>
+
+  <!-- ============ NACHBESTELLEN ============ -->
+  <section id="v-shop" class="view hidden">
+    <div class="card">
+      <div class="sheethead"><b>🛒 Nachbestellen</b><button class="iconbtn" data-go="shelf" title="Schließen">✕</button></div>
+      <div class="row" style="margin:0"><input id="shopnew" placeholder="Etwas anderes dazuschreiben" enterkeyhint="done"><button class="btn" id="b-shopnew" style="flex:0 0 auto;width:auto">＋</button></div>
+    </div>
+    <div id="shopbox"></div>
+  </section>
+
+  <!-- ============ DEKO ============ -->
+  <section id="v-deko" class="view hidden">
+    <div class="card">
+      <p class="lbl">Deko</p>
+      <div class="seg" id="dk-on"><button data-v="1">An</button><button data-v="0">Aus</button></div>
+      <p class="lbl" style="margin-top:14px">Helligkeit</p>
+      <input id="dk-bri" type="range" min="1" max="255">
+      <p class="lbl" style="margin-top:14px">Animation</p>
+      <div class="chips" id="dk-presets"></div>
+      <p class="warn" id="dk-err"></p>
+    </div>
+    <div class="card">
+      <p class="lbl">Uhr</p>
+      <div class="seg" id="ck-mode"><button data-v="aus">Aus</button><button data-v="immer">Immer</button><button data-v="kurz">Ab und zu</button></div>
+      <div class="row hidden" id="ck-kurz" style="margin-top:8px">
+        <div><span class="mut">Alle (Minuten)</span><select id="ck-every"><option>1</option><option>5</option><option>10</option><option>15</option><option>30</option><option>60</option></select></div>
+        <div><span class="mut">Für (Sekunden)</span><select id="ck-sec"><option>10</option><option>15</option><option>30</option><option>50</option></select></div>
+      </div>
+      <p class="lbl" style="margin-top:14px">Ziffern</p>
+      <div class="seg" id="ck-layout"><button data-v="gross">Groß</button><button data-v="schlank">Schlank</button><button data-v="klein">Klein</button></div>
+      <p class="lbl" style="margin-top:14px">Hintergrund</p>
+      <div class="chips" id="ck-style"><button class="chip" data-v="overlay">Nur Ziffern</button><button class="chip" data-v="rand">Dunkler Rand</button><button class="chip" data-v="dimm">Animation gedimmt</button><button class="chip" data-v="schwarz">Schwarz</button></div>
+      <p class="lbl">Farbe</p>
+      <input id="ck-color" type="color">
+    </div>
+    <div class="card"><p class="lbl">Meldung ausprobieren</p><div class="chips" id="dk-alerts" style="margin:0"></div></div>
   </section>
 
   <!-- ============ NEU ============ -->
@@ -113,9 +161,10 @@
         <div><span class="mut">Farbe</span><input id="s-col" type="color"></div>
       </div>
       <div class="row">
-        <div><span class="mut">Danach zurück zu</span><select id="s-preset"></select></div>
+        <div><span class="mut">Ersatz-Deko (Notfall)</span><select id="s-preset"></select></div>
         <div><span class="mut">Helligkeit beim Suchen</span><select id="s-bri"><option value="0">wie Deko</option><option value="80">30 %</option><option value="160">60 %</option><option value="255">100 %</option></select></div>
       </div>
+      <p class="mut" style="margin:0">Nach dem Leuchten kommt zurück, was vorher lief, auch „aus“. Die Ersatz-Deko greift nur, wenn das nicht geht.</p>
     </div>
 
     <div class="card">
@@ -167,6 +216,7 @@
   <button data-view="search" class="on"><b>🔎</b>Suchen</button>
   <button data-view="shelf"><b>▦</b>Regal</button>
   <button data-view="add"><b>＋</b>Neu</button>
+  <button data-view="deko"><b>✨</b>Deko</button>
   <button data-view="settings"><b>⚙︎</b>Einstellungen</button>
 </nav>
 
@@ -183,6 +233,9 @@
 <div class="toast" id="toast"></div>
 <script src="/static/cats.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/stimme.js"></script>
 <script src="/static/inventur.js"></script>
+<script src="/static/deko.js"></script>
+<script src="/static/listen.js"></script>
 </body>
 </html>

@@ -1,10 +1,11 @@
 /* Smart-Regal – Web-App
-   Ansichten: Suchen · Regal (mit Ordnen, Inventur → inventur.js) · Neu · Einstellungen
+   Ansichten: Suchen · Regal (mit Ordnen, Inventur → inventur.js, Stückliste und Nachbestellen → listen.js) · Neu · Deko (deko.js) · Einstellungen
    Alle Daten kommen vom eigenen Server (/api/...). */
 
 // ======================================================= Grundlagen
 let S = {};          // Einstellungen
 let P = [];          // Teile
+let L = [];          // Einkaufsliste
 let M = null;        // Regal-Modell (Fächer, Magazine)
 
 const $ = s => document.querySelector(s);
@@ -24,7 +25,7 @@ async function api(url, method = 'GET', body) {
 }
 async function load() {
   const st = await api('/api/state');
-  S = st.settings; P = st.parts;
+  S = st.settings; P = st.parts; L = st.shopping || [];
   $('#ver').textContent = `Smart-Regal ${st.version}`;
   buildModel();
 }
@@ -154,31 +155,38 @@ function locate(cells, delay = 200, extra = {}) {
   const list = cells.filter(Boolean).map(x => Array.isArray(x) ? x : [x.r, x.c]);
   ledTimer = setTimeout(() => api('/api/locate', 'POST', Object.assign({ cells: list }, extra)).catch(e => toast(e.message, true)), delay);
 }
-$('#b-restore').onclick = () => api('/api/leds/restore', 'POST').then(() => toast('Zurück zur Deko ✨')).catch(e => toast(e.message, true));
+$('#b-restore').onclick = () => api('/api/leds/restore', 'POST').then(() => toast('Wieder wie vorher')).catch(e => toast(e.message, true));
 
 // ======================================================= Navigation
 let view = 'search';
 function show(v) {
   if (view === 'order') leaveOrder();
   if (view === 'inv') leaveInv();
+  if (view === 'bom' && v !== 'bom') ledsOff();
   view = v;
-  $$('nav.bottom button').forEach(b => b.classList.toggle('on', b.dataset.view === (v === 'order' || v === 'inv' ? 'shelf' : v)));
-  ['search', 'shelf', 'order', 'inv', 'add', 'settings'].forEach(x => $('#v-' + x).classList.toggle('hidden', x !== v));
+  $$('nav.bottom button').forEach(b => b.classList.toggle('on', b.dataset.view === (['order', 'inv', 'bom', 'shop'].includes(v) ? 'shelf' : v)));
+  ['search', 'shelf', 'order', 'inv', 'bom', 'shop', 'add', 'deko', 'settings'].forEach(x => $('#v-' + x).classList.toggle('hidden', x !== v));
   stopRun(false);
+  voiceIds = null;
   if (v === 'search') renderSearch();
   if (v === 'shelf') renderShelf();
   if (v === 'order') startOrder();
   if (v === 'inv') startInv();
   if (v === 'add') { renderAddCats(); if (addCat) refreshAdd(); }
+  if (v === 'bom') renderBom();
+  if (v === 'shop') renderShop();
+  if (v === 'deko') renderDeko();
   if (v === 'settings') renderSettings();
   window.scrollTo({ top: 0 });
 }
 $$('nav.bottom button').forEach(b => b.onclick = () => show(b.dataset.view));
+$$('[data-go]').forEach(b => b.onclick = () => show(b.dataset.go));
 $$('[data-close]').forEach(b => b.onclick = () => $('#' + b.dataset.close).classList.add('hidden'));
 $$('.overlay').forEach(o => o.addEventListener('click', e => { if (e.target === o) o.classList.add('hidden'); }));
 
 // ======================================================= SUCHEN
-let catFilter = null;
+let catFilter = null, voiceIds = null;      // voiceIds = Treffer der letzten Sprachsuche
+const isLow = p => p.qty === 0 || (p.min_qty != null && p.qty != null && p.qty <= p.min_qty);
 function matches(p, qt) {
   if (!qt.length) return true;
   const hay = splitToks([p.name, p.category, Object.values(p.fields || {}).join(' '), p.notes].join(' '));
@@ -197,8 +205,8 @@ function renderSearch() {
     cf.appendChild(b);
   });
   const res = $('#results'); res.innerHTML = '';
-  const filtered = !q && !catFilter;
-  let list = sortParts(P.filter(p => (!catFilter || catOf(p) === catFilter) && matches(p, qt)));
+  const filtered = !q && !catFilter && !voiceIds;
+  let list = sortParts(P.filter(p => (!catFilter || catOf(p) === catFilter) && (voiceIds ? voiceIds.includes(p.id) : matches(p, qt))));
   if (filtered) list = P.slice().sort((a, b) => b.updated - a.updated).slice(0, 8);
   $('#lightall').classList.toggle('hidden', filtered || list.length < 2);
   $('#b-lightall').textContent = `💡 Alle ${list.length} Treffer leuchten`;
@@ -210,8 +218,9 @@ function renderSearch() {
   const st = $('#stats'); st.innerHTML = '';
   if (filtered) {
     const free = M.cells.filter(x => !x.blocked && !x.part).length;
-    const low = P.filter(p => p.min_qty != null && p.qty != null && p.qty <= p.min_qty).length;
+    const low = P.filter(isLow).length;
     [['Teile', P.length], ['freie Fächer', free], ['knapp', low]].forEach(([l, v]) => st.appendChild(el('div', { className: 'stat' }, `<b>${v}</b><span class="mut">${l}</span>`)));
+    st.lastChild.onclick = () => show('shop');
   }
 }
 function resultRow(p) {
@@ -219,14 +228,14 @@ function resultRow(p) {
   const b = el('button', { className: 'res' });
   const th = el('div', { className: 'thumb' + (p.image ? '' : ' none') });
   if (p.image) th.style.backgroundImage = `url("${p.image}")`; else th.textContent = catIcon(catOf(p));
-  const low = p.min_qty != null && p.qty != null && p.qty <= p.min_qty;
+  const low = isLow(p);
   b.append(th, el('div', { className: 't' }, `<div class="n">${esc(p.name)}</div><div class="s">${x ? whereTxt(x) : 'kein Fach'}</div>`),
     el('span', { className: 'badge' + (low ? ' low' : '') }, p.qty == null ? '–' : p.qty));
   b.onclick = () => openDetail(p);
   return b;
 }
 let searchT = null;
-$('#q').oninput = () => { clearTimeout(searchT); searchT = setTimeout(renderSearch, 120); };
+$('#q').oninput = () => { voiceIds = null; clearTimeout(searchT); searchT = setTimeout(renderSearch, 120); };
 $('#q').onkeydown = e => {
   if (e.key === 'Enter') {
     const qt = splitToks($('#q').value);
@@ -235,28 +244,6 @@ $('#q').onkeydown = e => {
     $('#q').blur();
   }
 };
-
-// Sprachsuche (Chrome; braucht HTTPS oder Freigabe – siehe README)
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-if (SR) {
-  $('#b-mic').classList.remove('hidden');
-  $('#b-mic').onclick = () => {
-    const rec = new SR(); rec.lang = 'de-DE'; rec.interimResults = false;
-    $('#b-mic').textContent = '🔴';
-    rec.onresult = e => { $('#q').value = spoken(e.results[0][0].transcript); renderSearch(); const qt = splitToks($('#q').value); const l = P.filter(p => matches(p, qt)); if (l.length) locate(l.map(cellOf)); };
-    rec.onerror = e => toast(e.error === 'not-allowed' ? 'Mikrofon gesperrt – Sprache braucht HTTPS (siehe Anleitung)' : 'Nicht verstanden', true);
-    rec.onend = () => $('#b-mic').textContent = '🎤';
-    rec.start();
-  };
-}
-function spoken(t) {
-  return t.toLowerCase()
-    .replace(/(\d+)\s*komma\s*(\d+)/g, '$1.$2')
-    .replace(/\bkilo\s*ohm\b|\bkiloohm\b/g, 'k').replace(/\bmega\s*ohm\b|\bmegaohm\b/g, 'M').replace(/\bohm\b/g, '')
-    .replace(/\bmikro\s*farad\b|\bmikrofarad\b/g, 'u').replace(/\bnano\s*farad\b|\bnanofarad\b/g, 'n').replace(/\bpiko\s*farad\b|\bpikofarad\b/g, 'p')
-    .replace(/\bvolt\b/g, 'v').replace(/\bmillimeter\b/g, 'mm').replace(/(\d)\s+k\b/g, '$1k')
-    .replace(/\b(wo sind|wo ist|zeig mir|die|der|das)\b/g, '').replace(/\s+/g, ' ').trim();
-}
 
 // ======================================================= DETAIL
 function openDetail(p, light = true) {
@@ -288,7 +275,10 @@ function openDetail(p, light = true) {
   bM.onclick = () => openPicker('Neues Fach für ' + p.name, async c => {
     try { const r = await api(`/api/parts/${p.id}`, 'PUT', { cells: [[c.r, c.c]] }); Object.assign(p, r); buildModel(); toast('Umgelagert'); openDetail(p); } catch (e) { toast(e.message, true); }
   });
-  g.append(bL, bS, bE, bM); sh.append(g);
+  const bN = el('button', { className: 'btn' }, L.some(i => i.part_id === p.id) ? '✔ Auf der Einkaufsliste' : '📝 Auf die Einkaufsliste');
+  bN.style.gridColumn = '1 / -1';
+  bN.onclick = async () => { try { if (!L.some(i => i.part_id === p.id)) L = await api('/api/shopping', 'POST', { items: [{ part_id: p.id }] }); bN.textContent = '✔ Auf der Einkaufsliste'; } catch (e) { toast(e.message, true); } };
+  g.append(bL, bS, bE, bM, bN); sh.append(g);
   $('#detail').classList.remove('hidden');
 }
 function closeDetail() { $('#detail').classList.add('hidden'); }
@@ -700,7 +690,7 @@ function renderSettings() {
 }
 function fillPresets(list) {
   const s = $('#s-preset'); s.innerHTML = '';
-  s.append(el('option', { value: 0 }, 'Zustand von vorher'));
+  s.append(el('option', { value: 0 }, 'keine'));
   const ids = new Set(list.map(p => p.id));
   list.forEach(p => s.append(el('option', { value: p.id }, `Preset ${p.id}: ${p.name}`)));
   if (S.return_preset && !ids.has(+S.return_preset)) s.append(el('option', { value: S.return_preset }, `Preset ${S.return_preset}`));

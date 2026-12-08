@@ -42,14 +42,23 @@ function invScopes() {
 $('#b-inv').onclick = () => show('inv');
 $('#b-invx').onclick = () => show('shelf');
 function startInv() { invRun = false; invNum = ''; invLast = ''; inv = invRestore(); invClean(); renderInv(); }
-function leaveInv() { invRun = false; micOff(); ledsOff(); }
+function leaveInv() { invRun = false; micOff(); ledsOff(); keepAwake(false); }
 
 function invGo() {            // aktuelles Fach zeigen und leuchten lassen
   if (!inv) invRun = false;   // alle Teile der Runde wurden inzwischen gelöscht
   invNum = ''; invStore();
   const p = invPart();
   if (p) locate(p.cells, 0, { seconds: INV_SECONDS }); else { micOff(); ledsOff(); }
-  renderInv(); micSync();
+  renderInv(); keepAwake(!!p);
+  if (micOn || !p) invSay(p); else hush();
+  micSync();
+}
+// Regal spricht: gezählte Menge bestätigen und das nächste Teil ansagen
+let invSaid = '';
+function invSay(p) {
+  const ok = invSaid; invSaid = '';
+  if (p) say(`${ok} ${p.name}.${p.qty == null ? '' : ` Bisher ${p.qty}.`}`, micSync);
+  else if (inv && ok) say(`${ok} Fertig. ${inv.done.length} Teile gezählt.`);
 }
 function invBegin(list, label) { inv = { label, ids: list.map(p => p.id), k: 0, done: [] }; invRun = true; invLast = ''; invGo(); window.scrollTo({ top: 0 }); }
 function invMove(d) { if (invBusy || !invPart()) return; inv.k = Math.max(0, inv.k + d); invGo(); }
@@ -61,7 +70,7 @@ async function invCount(n) {
     const r = await api(`/api/parts/${p.id}/qty`, 'POST', { set: n });
     p.qty = r.qty;
     if (!inv.done.includes(p.id)) inv.done.push(p.id);
-    invLast = `${p.name} → ${r.qty} Stk`;
+    invLast = `${p.name} → ${r.qty} Stk`; if (micOn) invSaid = r.qty ? `${r.qty} Stück.` : 'Leer.';
     inv.k++;
     navigator.vibrate && navigator.vibrate(40);
     invBusy = false;
@@ -147,7 +156,7 @@ function numWord(w) {
   const e = NUMW[m[1]], z = NUMW[m[2]];
   return e >= 1 && e <= 9 && z >= 20 ? z + e : null;
 }
-// „sieben“, „7 Stück“, „hundert fünfzig“ → Zahl · „weiter“, „zurück“, „leer“, „stopp“ → Befehl · sonst null
+// „sieben“, „7 Stück“, „hundert fünfzig“ → Zahl · „weiter“, „zurück“, „leer“, „nochmal“, „stopp“ → Befehl · sonst null
 function parseSpoken(text) {
   const t = String(text).toLowerCase().replace(/(\d)\.(?=\d{3}(?!\d))/g, '$1').replace(/[.!?](?=\s|$)/g, '');
   const w = t.split(/\s+/).filter(x => x && !/^(stück|stücke|stk|es|sind|das|da|noch|genau|etwa|ungefähr|circa|ca|äh|ähm)$/.test(x));
@@ -155,7 +164,8 @@ function parseSpoken(text) {
   if (w.length === 1) {
     if (/^\d{1,5}$/.test(w[0])) return { n: +w[0] };
     if (/^(weiter|nächste[sr]?|überspringen)$/.test(w[0])) return { cmd: 'next' };
-    if (w[0] === 'zurück') return { cmd: 'back' };
+    if (/^(nochmal|wiederholen|was|wie|bitte)$/.test(w[0])) return { cmd: 'again' };
+    if (/^(zurück|falsch|korrektur)$/.test(w[0])) return { cmd: 'back' };
     if (/^(leer|keine[rs]?|nichts|nix)$/.test(w[0])) return { n: 0 };
     if (/^(stopp|stop|pause)$/.test(w[0])) return { cmd: 'stop' };
   }
@@ -167,25 +177,26 @@ let micOn = false, rec = null, micHeard = '';
 function drawMic() {
   const b = $('#b-invmic'); if (!b) return;
   b.classList.toggle('acc', micOn);
-  b.textContent = micOn ? `🔴 Höre zu … ${micHeard || '„sieben“, „weiter“, „zurück“, „leer“'}` : '🎤 Zahlen ansagen';
+  b.textContent = micOn ? `🔴 Höre zu … ${micHeard || '„sieben“, „weiter“, „zurück“, „leer“'}` : '🎤 Freihändig zählen';
 }
 function micStartUser() {
   if (!window.isSecureContext) return toast('Mikrofon gesperrt – braucht HTTPS oder die Chrome-Einstellung (README)', true);
-  micOn = true; micHeard = ''; drawMic(); micSync();
+  micOn = true; micHeard = ''; drawMic(); invSay(invPart()); micSync();
 }
-function micOff() { micOn = false; if (rec) rec.abort(); drawMic(); }
+function micOff() { micOn = false; hush(); if (rec) rec.abort(); drawMic(); }
 // Eine Aufnahme gehört immer zu genau einem Fach. So landet eine späte Antwort nie beim falschen Teil.
 function micSync() {
   const p = invPart();
   if (rec) { if (!micOn || !p || rec.forId !== p.id) rec.abort(); return; }
-  if (!micOn || !p || view !== 'inv' || document.hidden) return;
+  if (!micOn || !p || view !== 'inv' || document.hidden || speaking) return;   // nie sich selbst zuhören
   const r = rec = new SR(); r.forId = p.id; r.lang = 'de-DE'; r.interimResults = false; r.maxAlternatives = 5;
   r.onresult = e => {
     const cur = invPart();
     if (!micOn || invBusy || !cur || cur.id !== r.forId) return;
     const alts = [...e.results[0]].map(a => a.transcript), hit = alts.map(parseSpoken).find(Boolean);
     micHeard = hit ? '' : `„${alts[0]}“ nicht verstanden`; drawMic();
-    if (!hit) { navigator.vibrate && navigator.vibrate([60, 60, 60]); return; }
+    if (!hit) { navigator.vibrate && navigator.vibrate([60, 60, 60]); say('Nicht verstanden.', micSync); return; }
+    if (hit.cmd === 'again') return invSay(cur);
     if (hit.cmd === 'next') invMove(1); else if (hit.cmd === 'back') invMove(-1); else if (hit.cmd === 'stop') micOff(); else invCount(hit.n);
   };
   r.onerror = e => {

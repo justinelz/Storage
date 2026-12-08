@@ -15,7 +15,9 @@ import uuid
 
 from flask import Flask, jsonify, request, send_from_directory, g
 
+import bilder
 import grid
+import stueckliste
 import voice
 from wled import Wled
 
@@ -25,7 +27,7 @@ IMAGES = os.path.join(DATA, "images")
 DB_PATH = os.path.join(DATA, "regal.db")
 os.makedirs(IMAGES, exist_ok=True)
 
-VERSION = "1.3.1"
+VERSION = "1.4.0"
 
 DEFAULT_SETTINGS = {
     "wled_ip": "",
@@ -37,8 +39,13 @@ DEFAULT_SETTINGS = {
     "locate_color": "00FF00",
     "background_color": "000000",
     "locate_brightness": 0,             # 0 = Helligkeit nicht ändern
-    "return_preset": 1,                 # 0/leer = gemerkten Zustand wiederherstellen
+    "return_preset": 1,                 # Standard-Deko, nur falls der Zustand von vorher nicht mehr zu retten ist
     "shop": "ali",
+    "clock_mode": "aus",                # aus | immer | kurz (alle clock_every Minuten für clock_seconds)
+    "clock_layout": "schlank",          # gross | schlank | klein
+    "clock_style": "dimm",              # overlay | rand | dimm | schwarz
+    "clock_color": "FFFFFF",
+    "clock_every": 5, "clock_seconds": 15,
     "led_mapping": "xy",                # "xy" = WLED-2D-Matrix, "spotlight" = alte Spotlight-Umrechnung
 }
 
@@ -77,6 +84,14 @@ def init_db():
         notes TEXT DEFAULT '',
         cells TEXT DEFAULT '[]',
         created REAL, updated REAL
+    );
+    CREATE TABLE IF NOT EXISTS shopping(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        part_id INTEGER,
+        text TEXT DEFAULT '',
+        qty INTEGER,
+        ordered INTEGER DEFAULT 0,
+        created REAL
     );
     CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
     """)
@@ -136,7 +151,7 @@ def clean_part(data):
     return out
 
 
-wled = Wled(get_settings)
+wled = Wled(get_settings, grid.led_index, os.path.join(DATA, "wled-vorher.json"))
 
 # ---------------------------------------------------------------- Seiten
 @app.route("/")
@@ -160,12 +175,13 @@ def images(name):
 @app.route("/api/state")
 def state():
     parts = [part_dict(r) for r in db().execute("SELECT * FROM parts ORDER BY id")]
-    return jsonify({"version": VERSION, "settings": get_settings(), "parts": parts, "wled": wled.status()})
+    return jsonify({"version": VERSION, "settings": get_settings(), "parts": parts, "wled": wled.status(), "shopping": shopping_list()})
 
 
 @app.route("/api/settings", methods=["PUT"])
 def put_settings():
     save_settings(request.get_json(force=True) or {})
+    wled.wake.set()                     # Uhr sofort anpassen
     return jsonify(get_settings())
 
 
@@ -194,6 +210,7 @@ def one_part(pid):
     if request.method == "DELETE":
         with _db_lock:
             db().execute("DELETE FROM parts WHERE id=?", (pid,))
+            db().execute("DELETE FROM shopping WHERE part_id=?", (pid,))
             db().commit()
         return jsonify({"ok": True})
     data = clean_part(request.get_json(force=True) or {})
@@ -290,6 +307,8 @@ def voice_search():
     """Für Home Assistant. Body: {text:"Widerstand 10 Kiloohm"} → {speech, count}. Treffer leuchten."""
     body = request.get_json(force=True, silent=True)
     text = str(body.get("text") or "").strip()[:200] if isinstance(body, dict) else ""
+    if text.startswith("/meldung"):     # damit Home Assistant mit dem einen rest_command auskommt
+        return alert_response(text[8:].strip())
     if not text:
         return jsonify({"speech": "Was soll ich suchen?", "count": 0})
     s = get_settings()
@@ -302,6 +321,36 @@ def voice_search():
         except Exception:
             speech += " Das Licht am Regal antwortet gerade nicht."
     return jsonify({"speech": speech, "count": len(hits), "exact": exact, "ids": [p["id"] for p in hits]})
+
+
+def alert_response(name):
+    pic = bilder.alert(name.lower())
+    if not pic:
+        return jsonify({"error": f"Meldung „{name}“ gibt es nicht", "speech": "Diese Meldung kenne ich nicht."}), 404
+    try:
+        wled.play(*pic, seconds=20)
+    except Exception as e:
+        return jsonify({"error": f"WLED nicht erreichbar: {e}", "speech": "Das Licht am Regal antwortet gerade nicht."}), 502
+    return jsonify({"ok": True, "speech": ""})
+
+
+@app.route("/api/alert", methods=["POST"])
+def alert():
+    """Body: {name:"waschmaschine"} → 20 s Animation, danach zurück zum Zustand von vorher."""
+    return alert_response(str((request.get_json(force=True) or {}).get("name") or ""))
+
+
+@app.route("/api/deko", methods=["GET", "POST"])
+def deko():
+    """GET: aktueller Zustand + Presets. POST: {on}, {bri} oder {preset}."""
+    try:
+        if request.method == "POST":
+            b = request.get_json(force=True) or {}
+            wled.set_deko(b.get("on"), b.get("bri"), b.get("preset"))
+            return jsonify({"ok": True})
+        return jsonify({**wled.deko(), "presets": wled.presets(), "alerts": bilder.ALERTS, "error": wled.last_error})
+    except Exception as e:
+        return jsonify({"error": f"WLED nicht erreichbar: {e}"}), 502
 
 
 @app.route("/api/leds/restore", methods=["POST"])
@@ -318,6 +367,71 @@ def wled_info():
                         "leds": (info.get("leds") or {}).get("count"), "presets": wled.presets()})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)})
+
+
+# ---------------------------------------------------------------- API: Stückliste & Einkauf
+@app.route("/api/bom", methods=["POST"])
+def bom():
+    """Body: {text} → [{qty, text, ref, fp, ids, exact}]"""
+    text = str((request.get_json(force=True) or {}).get("text") or "")[:60000]
+    parts = [part_dict(r) for r in db().execute("SELECT * FROM parts ORDER BY id")]
+    return jsonify({"items": stueckliste.match(text, parts)})
+
+
+@app.route("/api/bom/use", methods=["POST"])
+def bom_use():
+    """Verbrauch abbuchen. Body: {items:[{id, qty}]}. Ungezählte Teile bleiben ungezählt."""
+    need = {}
+    for it in (request.get_json(force=True) or {}).get("items") or []:
+        need[int(it["id"])] = need.get(int(it["id"]), 0) + max(0, int(it["qty"]))
+    n = 0
+    with _db_lock:
+        for pid, q in need.items():
+            n += db().execute("UPDATE parts SET qty=MAX(0, qty-?), updated=? WHERE id=? AND qty IS NOT NULL", (q, time.time(), pid)).rowcount
+        db().commit()
+    return jsonify({"ok": True, "count": n})
+
+
+def shopping_list():
+    return [dict(r) for r in db().execute("SELECT * FROM shopping ORDER BY id")]
+
+
+@app.route("/api/shopping", methods=["POST"])
+def shopping_add():
+    """Body: {items:[{part_id|text, qty, ordered}]}. Was schon draufsteht, wird aktualisiert statt doppelt angelegt."""
+    with _db_lock:
+        for it in (request.get_json(force=True) or {}).get("items") or []:
+            pid, text = it.get("part_id"), str(it.get("text") or "").strip()[:200]
+            if not pid and not text:
+                continue
+            qty = None if it.get("qty") in (None, "") else max(1, int(it["qty"]))
+            row = db().execute("SELECT id FROM shopping WHERE part_id=?" if pid else "SELECT id FROM shopping WHERE part_id IS NULL AND text=?",
+                               (pid or text,)).fetchone()
+            if row:
+                db().execute("UPDATE shopping SET qty=COALESCE(?, qty), ordered=? WHERE id=?", (qty, int(bool(it.get("ordered"))), row["id"]))
+            else:
+                db().execute("INSERT INTO shopping(part_id, text, qty, ordered, created) VALUES(?,?,?,?,?)",
+                             (pid, text, qty, int(bool(it.get("ordered"))), time.time()))
+        db().commit()
+    return jsonify(shopping_list())
+
+
+@app.route("/api/shopping/<int:sid>", methods=["PUT", "DELETE"])
+def shopping_one(sid):
+    """PUT {ordered}. DELETE entfernt; mit {add: n} wird die Lieferung gleich aufs Teil gebucht."""
+    body = request.get_json(force=True, silent=True) or {}
+    with _db_lock:
+        row = db().execute("SELECT * FROM shopping WHERE id=?", (sid,)).fetchone()
+        if not row:
+            return jsonify({"error": "Nicht mehr auf der Liste"}), 404
+        if request.method == "PUT":
+            db().execute("UPDATE shopping SET ordered=? WHERE id=?", (int(bool(body.get("ordered"))), sid))
+        else:
+            if body.get("add") and row["part_id"]:
+                db().execute("UPDATE parts SET qty=qty+?, updated=? WHERE id=? AND qty IS NOT NULL", (max(0, int(body["add"])), time.time(), row["part_id"]))
+            db().execute("DELETE FROM shopping WHERE id=?", (sid,))
+        db().commit()
+    return jsonify(shopping_list())
 
 
 # ---------------------------------------------------------------- API: Bilder
@@ -429,6 +543,7 @@ def import_spotlight():
 # ---------------------------------------------------------------- Start
 if __name__ == "__main__":
     init_db()
+    threading.Thread(target=wled.watch, daemon=True).start()
     from waitress import serve
     port = int(os.environ.get("PORT", "5050"))
     print(f"Smart-Regal {VERSION} läuft auf Port {port}")

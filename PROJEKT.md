@@ -26,9 +26,14 @@ Zum Weiterarbeiten in einem neuen Chat: dieses Repo anhängen und auf diese Date
 - [ ] **Sprache / „Jarvis“ über Home Assistant Assist** (Google Assistant kann keine freien Sätze an eigene Apps weitergeben)
   - [x] Suche: `/api/voice/search` im Regal; HA-Seite = `rest_command.regal_suche` + Automation „Regal: Teil suchen“ (siehe README)
   - [x] Test am Wandtablet (incar K07PRO, Android 11): Erkennung richtig, aber der Ton kommt viel zu langsam an (ca. 4 s Sprache brauchen 8–13 s), HA + Regal brauchen nur ca. 0,1 s → Tablet nur als Anzeige, fürs Mikrofon ESP32-S3-Satellit nehmen
-  - [ ] Inventur per Dialog (`assist_satellite.ask_question`, braucht einen Assist-Satelliten, z. B. Voice Preview Edition)
-- [ ] **Phase 3 – Deko:** Uhr auf der 16×18-Matrix, Animationen/Presets wählen, Zeitplan (nachts aus), Home-Assistant-Anbindung (z. B. Waschmaschine fertig → Animation) per REST
-- [ ] **Phase 4 – Extras:** Stückliste einfügen → alle Fächer leuchten, Nachbestell-Liste (Mindestbestand), Tailscale + HTTPS (nötig für Mikrofon/Kamera im Browser)
+  - [x] Am Handy im Browser: Inventur freihändig (Regal sagt Teil an, hört zu, bestätigt), Sprachsuche mit gesprochener Antwort
+  - [ ] Inventur per Dialog am Speaker (`assist_satellite.ask_question`, braucht einen Assist-Satelliten, z. B. Voice Preview Edition)
+- [x] **Phase 3 – Deko:** Presets, Helligkeit, An/Aus; nach dem Leuchten zurück zum Zustand von vorher (auch „aus“); Uhr über der Animation; Meldungen (Waschmaschine) über Home Assistant. Kein Zeitplan: An/Aus steuert Home Assistant (`light.schlafzimmeresp`)
+  - [ ] Am echten Regal prüfen: Uhr lesbar? Welche Variante gefällt?
+- [ ] **Phase 4 – Extras**
+  - [x] Stückliste einfügen → alle Fächer leuchten oder Fach für Fach, abbuchen, Fehlendes auf die Einkaufsliste
+  - [x] Nachbestell-Liste (leer, unter Mindestbestand, von Hand)
+  - [ ] Tailscale + HTTPS (von Justin hinten angestellt; bis dahin Chrome-Freigabe fürs Mikrofon)
 - [ ] **Später / vielleicht:** Etikett-/Barcode-Scan (LCSC/Mouser/Digikey) – von Justin verschoben, erstmal nicht nötig
 
 ## Wichtige Hinweise
@@ -36,7 +41,10 @@ Zum Weiterarbeiten in einem neuen Chat: dieses Repo anhängen und auf diese Date
 - LED-Zuordnung: WLED ist als 2D-Matrix angelegt → Index = Reihe × Spalten + Spalte (Einstellung `led_mapping: xy`). Spotlights alte Umrechnung (dreht jede 2. Reihe) war bei Justin falsch, bleibt nur als Option.
 - Beim Leuchten wird per `"i": [0, rows*cols, bg, …]` erst alles gelöscht, sonst bleiben alte Fächer an.
 - Läuft auf dem Pi (192.168.178.98) als Portainer-Stack `smart-regal` aus diesem Repo, Port 5050; Compose baut lokal (`pull_policy: build`), GitOps-Polling.
-- WLED: Beim Leuchten Segment 0 auf fx 0 + Einzel-LEDs („i“); Rückkehr per `{"ps": preset}`
+- WLED: Beim Leuchten Segment 0 auf fx 0 + Einzel-LEDs („i“). Vorher wird `/json/state` gemerkt (auch in `/data/wled-vorher.json`, falls der Container neu startet) und danach zurückgespielt; `pd` sorgt dafür, dass das Preset als aktiv markiert bleibt.
+- Uhr: eigenes Segment `regal-uhr` über der Animation, Mischmodus 16 (Stencil, Schwarz = durchsichtig, ab WLED 16), dazu bei „gedimmt“ `regal-dimmer` (Modus 6, Multiplizieren). `Wled.tick()` prüft alle 2 s.
+- **Falle Home Assistant:** Bei mehreren Segmenten schaltet `light.schlafzimmeresp` nur Segment 0. `tick()` erkennt das, schaltet WLED ganz aus und entfernt die Uhr-Segmente.
+- `/api/voice/search` versteht auch `/meldung waschmaschine`, damit Home Assistant mit dem vorhandenen `rest_command.regal_suche` auskommt.
 - Sortieren: Elektrischer Wert zählt nur bei Kategorien in `VALCATS` (app.js), sonst Name mit Zahlen. Teile bleiben in den Fächern ihrer Kategorie, der nächste Tausch wird immer aus dem aktuellen Stand berechnet.
 - `/api/swap` prüft, ob die App den aktuellen Inhalt kennt (`a_ids`/`b_ids`), sonst 409 – schützt vor Doppel-Tippen.
 - Menge leer (`null`) = ungezählt. Dazubuchen auf ungezählt bleibt ungezählt; Dazulegen ohne Menge setzt auf ungezählt. Der Inventur-Stand liegt im Browser (localStorage), die Mengen auf dem Server.
