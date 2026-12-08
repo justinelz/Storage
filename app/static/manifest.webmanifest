@@ -1,0 +1,52 @@
+{
+ "name": "Smart-Regal",
+ "short_name": "Regal",
+ "id": "/",
+ "start_url": "/",
+ "scope": "/",
+ "display": "standalone",
+ "lang": "de",
+ "background_color": "#0f1216",
+ "theme_color": "#0f1216",
+ "description": "Teile finden, einsortieren und zählen",
+ "icons": [
+  {
+   "src": "/static/icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "/static/icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "maskable"
+  },
+  {
+   "src": "/static/icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "/static/icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ],
+ "shortcuts": [
+  {
+   "name": "Einsortieren",
+   "url": "/#add"
+  },
+  {
+   "name": "Inventur",
+   "url": "/#inv"
+  },
+  {
+   "name": "Deko",
+   "url": "/#deko"
+  }
+ ]
+}

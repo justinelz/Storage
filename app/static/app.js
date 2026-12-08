@@ -155,7 +155,7 @@ function locate(cells, delay = 200, extra = {}) {
   const list = cells.filter(Boolean).map(x => Array.isArray(x) ? x : [x.r, x.c]);
   ledTimer = setTimeout(() => api('/api/locate', 'POST', Object.assign({ cells: list }, extra)).catch(e => toast(e.message, true)), delay);
 }
-$('#b-restore').onclick = () => api('/api/leds/restore', 'POST').then(() => toast('Wieder wie vorher')).catch(e => toast(e.message, true));
+$('#b-restore').onclick = () => { addLit = null; api('/api/leds/restore', 'POST').then(() => toast('Wieder wie vorher')).catch(e => toast(e.message, true)); };
 
 // ======================================================= Navigation
 let view = 'search';
@@ -164,6 +164,7 @@ function show(v) {
   if (view === 'inv') leaveInv();
   if (view === 'bom' && v !== 'bom') ledsOff();
   if (view === 'game') stopGame();
+  if (view === 'add' && v !== 'add') { if (addLit) ledsOff(); addLit = null; keepAwake(false); }
   if (view === 'shelf' && shelfMode === 'fill') { shelfMode = 'cat'; if (fillLit) ledsOff(); fillLit = false; }
   view = v;
   $$('nav.bottom button').forEach(b => b.classList.toggle('on', b.dataset.view === (['order', 'inv', 'bom', 'shop', 'ideas'].includes(v) ? 'shelf' : v === 'game' ? 'deko' : v)));
@@ -174,7 +175,8 @@ function show(v) {
   if (v === 'shelf') renderShelf();
   if (v === 'order') startOrder();
   if (v === 'inv') startInv();
-  if (v === 'add') { renderAddCats(); if (addCat) refreshAdd(); }
+  if (v === 'add') { renderAddCats(); renderFields(); refreshAdd(); keepAwake(true); }
+  addBar();
   if (v === 'bom') renderBom();
   if (v === 'shop') renderShop();
   if (v === 'ideas') renderIdeas();
@@ -509,22 +511,63 @@ $('#b-undo').onclick = () => { const u = ordUndo[ordUndo.length - 1]; if (u) doS
 let addCat = null, vals = {}, freq = 'normal', photo = null, selImg = null, nameTouched = false;
 let cands = [], candIdx = 0, anchor = {}, dupPart = null, forceNew = '', lastVibe = null;
 
+// Serie: Kategorie und gepinnte Felder bleiben fürs nächste Teil stehen, auch nach dem Neuladen.
+const LOOSE = { schraube: ['len'], stecker: ['pol'], diode: ['typ', 'wert'], feder: ['mass'], spule: ['wert'] };   // sonst: das erste Feld
+let mem = { cat: null, loose: {}, vals: {} };
+try { mem = Object.assign(mem, JSON.parse(localStorage.getItem('regal-serie') || '{}')); } catch { }
+addCat = CATS.find(c => c.id === mem.cat) || null;
+const looseOf = c => mem.loose[c.id] || LOOSE[c.id] || [c.f[0][0]];
+const pinned = c => Object.fromEntries(Object.entries(mem.vals[c.id] || {}).filter(([k]) => !looseOf(c).includes(k)));
+if (addCat) vals = pinned(addCat);
+function remember() {
+  mem.cat = addCat ? addCat.id : null;
+  if (addCat) mem.vals[addCat.id] = { ...vals };
+  try { localStorage.setItem('regal-serie', JSON.stringify(mem)); } catch { }
+}
+
+// Beim Einsortieren leuchtet das Fach, bis etwas anderes dran ist. Der Server bekommt jede Minute ein Lebenszeichen;
+// bleibt es aus (Handy weg oder gesperrt), geht das Regal nach 10 Minuten von selbst zurück.
+let addLit = null;
+const ADD_SECONDS = 600;
+function addLight(cells, delay) { addLit = cells; locate(cells, delay, { seconds: ADD_SECONDS }); }
+async function addHold() {
+  if (view !== 'add' || !addLit || document.hidden) return;
+  const was = addLit, r = await api('/api/leds/hold', 'POST', { seconds: ADD_SECONDS }).catch(() => null);
+  if (r && !r.ok && !r.busy && addLit === was && view === 'add') addLight(was, 0);
+}
+setInterval(addHold, 60000);
+document.addEventListener('visibilitychange', addHold);
+
+let catsOpen = false;
+function pickCat(c) {
+  if (!addCat || addCat.id !== c.id) { addCat = c; vals = pinned(c); nameTouched = false; forceNew = ''; lastQ = ''; cands = []; $('#pics').innerHTML = ''; remember(); }
+  catsOpen = false; renderAddCats(); renderFields(); refreshAdd();
+}
 function renderAddCats() {
   const box = $('#addcats'); box.innerHTML = '';
+  const small = addCat && !catsOpen;
+  $('#catnow').classList.toggle('hidden', !small); box.classList.toggle('hidden', !!small);
+  if (small) { $('#catname').textContent = `${addCat.i} ${addCat.l}`; return; }
   CATS.forEach(c => {
     const b = el('button', { className: 'cat' + (addCat && addCat.id === c.id ? ' on' : '') }, `<b>${c.i}</b>${c.l}`);
-    b.onclick = () => { addCat = c; vals = {}; nameTouched = false; forceNew = ''; lastQ = ''; $('#pics').innerHTML = ''; renderAddCats(); renderFields(); refreshAdd(); };
+    b.onclick = () => pickCat(c);
     box.append(b);
   });
 }
+$('#b-catchange').onclick = () => { catsOpen = true; renderAddCats(); };
 function renderFields() {
   $('#addform').classList.toggle('hidden', !addCat);
   const box = $('#fields'); box.innerHTML = '';
   if (!addCat) return;
   addCat.f.forEach(([k, label, sugg, unit]) => {
     const d = el('div', { className: 'field' });
-    d.append(el('p', { className: 'lbl' }, label + (unit && unit.trim() && !unit.startsWith('-') ? ` (${unit.trim()})` : '')));
-    const inp = el('input', { value: vals[k] || '', autocomplete: 'off' });
+    const head = el('div', { className: 'fhead' }, `<p class="lbl">${label + (unit && unit.trim() && !unit.startsWith('-') ? ` (${unit.trim()})` : '')}</p>`);
+    const pin = el('button', { className: 'pin' });
+    const drawPin = () => { const on = !looseOf(addCat).includes(k); pin.classList.toggle('on', on); pin.textContent = on ? '📌 bleibt' : 'wird geleert'; pin.setAttribute('aria-pressed', on); };
+    pin.onclick = () => { const l = looseOf(addCat); mem.loose[addCat.id] = l.includes(k) ? l.filter(x => x !== k) : [...l, k]; remember(); drawPin(); refreshAdd(); };
+    drawPin(); head.append(pin); d.append(head);
+    const inp = el('input', { value: vals[k] || '', autocomplete: 'off', enterKeyHint: 'done' });
+    inp.dataset.k = k; inp.onkeydown = e => { if (e.key === 'Enter') inp.blur(); };
     const chips = el('div', { className: 'chips' });
     const sync = () => chips.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x.textContent === vals[k]));
     inp.oninput = () => { vals[k] = inp.value.trim(); sync(); refreshAdd(); };
@@ -561,20 +604,23 @@ function findSlots(catId) {
   return out;
 }
 function refreshAdd() {
-  if (!addCat) return;
+  if (!addCat) return addBar();
+  remember();
   if (!nameTouched) $('#name').value = autoName();
   $('#linkprev').textContent = '🔗 ' + shopLink();
   scheduleImageSearch();
-  const name = $('#name').value.trim(), ready = !!name, tk = nameToks(name);
+  const name = $('#name').value.trim(), loose = looseOf(addCat);
+  // Gepinntes allein ist noch kein neues Teil: Erst wenn etwas Neues drinsteht, gibt es ein Fach
+  const ready = !!name && (nameTouched || (loose.length ? loose : addCat.f.map(f => f[0])).some(k => vals[k])), tk = nameToks(name);
   const exact = ready && tk.length ? P.find(p => sameSet(nameToks(p.name), tk)) : null;
   const key = addCat.f.map(([k]) => vals[k]).find(Boolean), kn = key ? normTok(key.replace(/\s+/g, '')) : null;
   const sim = ready && kn ? P.filter(p => p !== exact && catOf(p) === addCat.id && nameToks(p.name).includes(kn)).slice(0, 6) : [];
   dupPart = exact && forceNew !== name ? exact : null;
   $('#dupcard').classList.toggle('hidden', !dupPart);
   $('#slotcard').classList.toggle('hidden', !ready || !!dupPart);
-  $('#b-save').classList.toggle('hidden', !ready || !!dupPart);
+  addReady = ready; addBar();
   const sl = $('#simlist'); sl.innerHTML = '';
-  sim.forEach(p => { const x = cellOf(p); const b = el('button', {}, `${esc(p.name)} <span class="mut">· ${p.qty ?? '–'} Stk · ${whereTxt(x)}</span>`); b.onclick = () => locate([x]); sl.append(b); });
+  sim.forEach(p => { const x = cellOf(p); const b = el('button', {}, `${esc(p.name)} <span class="mut">· ${p.qty ?? '–'} Stk · ${whereTxt(x)}</span>`); b.onclick = () => addLight([x]); sl.append(b); });
   $('#simcard').classList.toggle('hidden', !sim.length || !!dupPart);
   if (dupPart) {
     const x = cellOf(dupPart);
@@ -582,9 +628,9 @@ function refreshAdd() {
     drawMatrix($('#dupmx'), x ? { hl: { [rc(x)]: 'hl' } } : {});
     const q = parseInt($('#qty').value) || 0;
     const counted = dupPart.qty != null;
-    $('#b-addqty').textContent = q && counted ? `＋ ${q} Stk dazubuchen` : '✔ Dazugelegt – später zählen';
+    $('#b-addqty').textContent = $('#b-dupsave').textContent = q && counted ? `＋ ${q} Stk dazubuchen` : '✔ Dazugelegt – später zählen';
     $('#dupnote').textContent = !counted ? 'Bleibt ungezählt und kommt in der Inventur dran.' : q ? '' : 'Ohne Menge gilt das Fach wieder als ungezählt und kommt in der Inventur dran.';
-    if (lastVibe !== dupPart.id) { lastVibe = dupPart.id; navigator.vibrate && navigator.vibrate([120, 60, 120]); locate([x]); setTimeout(() => $('#dupcard').scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); }
+    if (lastVibe !== dupPart.id) { lastVibe = dupPart.id; navigator.vibrate && navigator.vibrate([120, 60, 120]); addLight([x]); }
     return;
   }
   lastVibe = null;
@@ -597,16 +643,32 @@ function refreshAdd() {
 function showSlot() {
   const cd = cands[candIdx];
   $('#b-next').disabled = cands.length < 2;
-  if (!cd) { $('#slottxt').innerHTML = '<b>Kein freies Fach mehr.</b>'; $('#slotmx').innerHTML = ''; $('#b-save').disabled = true; return; }
-  $('#b-save').disabled = false;
+  if (!cd) { $('#slottxt').innerHTML = '<b>Kein freies Fach mehr.</b>'; $('#slotmx').innerHTML = ''; addBar(); return; }
+  addBar();
   $('#slottxt').innerHTML = whereHtml(cd.x);
   $('#slotwarn').textContent = cd.why === 'manual' ? 'Selbst gewählt.' : cd.why === 'new' ? `Neues Magazin für ${addCat.l}.` : cd.why === 'foreign' ? 'Alle Magazine haben schon eine Kategorie – kommt dazu, wo Platz ist.' : '';
   drawMatrix($('#slotmx'), { hl: { [rc(cd.x)]: 'hl' }, onTap: pickCell });
-  locate([cd.x]);
+  addLight([cd.x]);
 }
+// Schwebende Leiste: Fach und „Eingelegt“ sind immer in Reichweite
+let addReady = false, saving = false;
+function addBar() {
+  const on = view === 'add' && !!addCat && addReady, cd = cands[candIdx];
+  $('#addbar').classList.toggle('hidden', !on);
+  document.body.classList.toggle('hasbar', on);
+  if (!on) return;
+  const x = dupPart ? cellOf(dupPart) : cd && cd.x;
+  $('#addbar').classList.toggle('dup', !!dupPart);
+  $('#barname').textContent = dupPart ? 'Gibt es schon!' : $('#name').value.trim();
+  $('#barwhere').innerHTML = x ? whereHtml(x) : 'Kein freies Fach mehr';
+  $('#b-save').classList.toggle('hidden', !!dupPart); $('#b-dupsave').classList.toggle('hidden', !dupPart);
+  $('#b-save').disabled = saving || !cd; $('#b-dupsave').disabled = saving;
+}
+$('#barinfo').onclick = () => $(dupPart ? '#dupcard' : '#slotcard').scrollIntoView({ behavior: 'smooth', block: 'center' });
+$('#b-dupsave').onclick = () => $('#b-addqty').click();
 function pickCell(x) {
   if (x.blocked) return toast('Fach ist gesperrt');
-  if (x.part) { toast('Belegt: ' + x.part.name); locate([x]); return; }
+  if (x.part) { toast('Belegt: ' + x.part.name); addLight([x]); return; }
   cands = [{ x, why: 'manual' }, ...cands.filter(c => c.x !== x)]; candIdx = 0; showSlot();
 }
 $('#b-pick').onclick = () => openPicker('Fach wählen', pickCell);
@@ -616,16 +678,19 @@ $('#qty').oninput = () => { if (dupPart) refreshAdd(); };
 $('#shop').onchange = () => { saveSetting({ shop: $('#shop').value }); refreshAdd(); };
 $$('#freq button').forEach(b => b.onclick = () => { freq = b.dataset.f; $$('#freq button').forEach(x => x.classList.toggle('on', x === b)); refreshAdd(); });
 $('#b-force').onclick = () => { forceNew = $('#name').value.trim(); refreshAdd(); };
-$('#b-duplight').onclick = () => dupPart && locate([cellOf(dupPart)], 0);
+$('#b-duplight').onclick = () => dupPart && addLight([cellOf(dupPart)], 0);
 $('#b-addqty').onclick = async () => {
-  const q = parseInt($('#qty').value) || 0, d = dupPart; if (!d) return;
+  const q = parseInt($('#qty').value) || 0, d = dupPart; if (!d || saving) return;
+  saving = true; addBar();
   try {
     const r = await api(`/api/parts/${d.id}/qty`, 'POST', q ? { delta: q } : { set: null });
     toast(r.qty == null ? `Dazugelegt: „${d.name}“ (ungezählt)` : `+${q} → ${r.qty} Stk „${d.name}“`); await afterSave();
   } catch (e) { toast(e.message, true); }
+  saving = false; addBar();
 };
 $('#b-save').onclick = async () => {
-  const btn = $('#b-save'); btn.disabled = true;
+  if (saving || !cands[candIdx]) return;
+  saving = true; addBar();
   try {
     const x = cands[candIdx].x;
     let image = '';
@@ -637,14 +702,16 @@ $('#b-save').onclick = async () => {
     toast('Gespeichert: ' + body.name);
     await afterSave();
   } catch (e) { toast(e.message, true); }
-  btn.disabled = false;
+  saving = false; addBar();
 };
 async function afterSave() {
   await load();
-  vals = {}; photo = null; selImg = null; nameTouched = false; forceNew = ''; lastQ = ''; cands = [];
+  vals = pinned(addCat); photo = null; selImg = null; nameTouched = false; forceNew = ''; lastQ = ''; cands = [];
   $('#prev').classList.add('hidden'); $('#cam').value = ''; $('#qty').value = ''; $('#pics').innerHTML = ''; $('#picinfo').textContent = '';
-  ['#slotcard', '#b-save', '#simcard', '#dupcard'].forEach(s => $(s).classList.add('hidden'));
+  ['#slotcard', '#simcard', '#dupcard'].forEach(s => $(s).classList.add('hidden'));
   renderFields(); refreshAdd(); window.scrollTo({ top: 0, behavior: 'smooth' });
+  const first = $(`#fields [data-k="${looseOf(addCat)[0] || addCat.f[0][0]}"]`);      // gleich weitertippen
+  if (first && view === 'add') first.focus({ preventScroll: true });
 }
 
 // Bilder aus dem Netz (Wikimedia Commons + Openverse, ohne Schlüssel)
@@ -786,5 +853,6 @@ $('#b-import').onclick = async () => {
 (async () => {
   try { await load(); } catch (e) { toast('Server nicht erreichbar', true); return; }
   $('#shop').value = S.shop || 'ali';
-  show(P.length || S.wled_ip ? 'search' : 'settings');
+  const start = location.hash.slice(1);         // Schnellzugriffe der installierten App
+  show(['add', 'inv', 'bom', 'deko', 'shelf'].includes(start) ? start : P.length || S.wled_ip ? 'search' : 'settings');
 })();

@@ -15,6 +15,7 @@ Läuft als Docker-Container auf dem Raspberry Pi – Ersatz für Spotlight Stora
 - Füllstand (Regal → Füllstand): jedes Fach grün, gelb (unter Mindestbestand, sonst unter 5), rot oder blau (ungezählt)
 - Was kann ich bauen? (Regal → 💡): baut aus dem Bestand eine fertige Frage für Claude, die Antwort-Stückliste lässt Fächer leuchten
 - Timer, Sonnenaufgang, Snake und Tetris (alles unter ✨ Deko)
+- Einsortieren in Serie: Kategorie und gepinnte Felder (📌) bleiben fürs nächste Teil stehen, das Fach leuchtet, solange „Neu“ offen ist, „Eingelegt“ schwebt immer unten
 - Matrix-Test (Fach antippen, Lauflicht), Fächer sperren
 - Import aus Spotlight (Raster, WLED-IP, Teile, Bilder)
 
@@ -70,6 +71,16 @@ rest_command:
 ```
 
 2. Automation mit Satz-Auslöser (z. B. `wo (ist|sind|liegt|liegen) [denn] {teil}`), die `rest_command.regal_suche` mit `text: "{{ trigger.sentence }}"` (ganzer Satz, damit „4,7“ heil bleibt) aufruft und `speech` aus der Antwort als Gesprächsantwort setzt.
+
+## Als App aufs Handy
+
+Chrome installiert Web-Apps nur über HTTPS oder von Adressen, die man selbst freigegeben hat. Ohne HTTPS geht es so:
+
+1. In Chrome `chrome://flags/#unsafely-treat-insecure-origin-as-secure` öffnen (dieselbe Freigabe wie fürs Mikrofon).
+2. Adresse eintragen, z. B. `http://192.168.178.98:5050`, auf „Enabled“ stellen, Chrome neu starten.
+3. Regal öffnen → Einstellungen → „Auf dem Handy installieren“ (oder Chrome-Menü ⋮ → „Zum Startbildschirm hinzufügen“).
+
+Zeigt die App trotzdem eine Adresszeile, hilft nur echtes HTTPS, z. B. über Tailscale.
 
 ## Befehle über Home Assistant
 

@@ -138,3 +138,15 @@ input[type=range]{padding:0;border:0;background:none;height:36px;accent-color:va
 .gpad button{height:68px;border-radius:16px;background:var(--card2);border:1px solid var(--line);font-size:26px;touch-action:none}
 .gpad button:active{background:var(--acc)}
 .g-up{grid-area:up}.g-down{grid-area:down}.g-left{grid-area:left}.g-right{grid-area:right}.g-drop{grid-area:drop}.g-pause{grid-area:pause}
+
+/* Einsortieren */
+.catnow{display:flex;align-items:center;gap:10px;font-size:18px}.catnow b{flex:1}.catnow .btn{width:auto;padding:8px 14px;font-size:14px}
+.fhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}.fhead .lbl{margin:0}
+.pin{background:none;border:1px solid var(--line);border-radius:99px;color:var(--mut);font-size:12.5px;padding:6px 11px}.pin.on{color:var(--txt);border-color:var(--acc)}
+.addbar{position:fixed;left:0;right:0;bottom:calc(62px + env(safe-area-inset-bottom));z-index:19;margin:auto;max-width:736px;width:calc(100% - 24px);display:flex;gap:10px;align-items:center;background:var(--card2);border:1px solid var(--line);border-radius:16px;padding:8px 8px 8px 14px;box-shadow:0 6px 24px #000a}
+.addbar.hidden{display:none}#barinfo{flex:1;min-width:0}#barname{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.addbar .btn{width:auto;flex:0 0 auto;max-width:50%;padding:14px 16px}
+body.hasbar main{padding-bottom:90px}
+body.hasbar .toast{bottom:calc(150px + env(safe-area-inset-bottom))}
+body.kbd nav.bottom{display:none}body.kbd .addbar{bottom:8px}
+.addbar.dup{background:#2a1214;border-color:var(--bad)}.addbar.dup #barname{color:#ff9a9d}

@@ -2,11 +2,13 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#0f1216">
 <meta name="mobile-web-app-capable" content="yes">
 <title>Regal</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔥</text></svg>">
+<link rel="icon" href="/static/icon-192.png">
+<link rel="apple-touch-icon" href="/static/icon-192.png">
+<link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -151,7 +153,7 @@
   <!-- ============ NEU ============ -->
   <section id="v-add" class="view hidden">
     <div class="card">
-      <p class="lbl">Kategorie</p>
+      <div class="catnow hidden" id="catnow"><b id="catname"></b><button class="btn" id="b-catchange">Wechseln</button></div>
       <div class="cats" id="addcats"></div>
     </div>
     <div class="card hidden" id="addform">
@@ -189,11 +191,13 @@
       <div id="slotmx"></div>
       <div class="row"><button class="btn acc" id="b-pick">▦ Fach wählen</button><button class="btn" id="b-next">↻ Nächstes</button></div>
     </div>
-    <button class="btn ok big hidden" id="b-save">✔ Eingelegt – Speichern</button>
   </section>
 
   <!-- ============ EINSTELLUNGEN ============ -->
   <section id="v-settings" class="view hidden">
+    <div class="card" id="pwacard"><p class="lbl">App</p>
+      <button class="btn acc hidden" id="b-install">📲 Auf dem Handy installieren</button>
+      <p class="mut" id="pwainfo" style="margin:0"></p></div>
     <div class="card">
       <p class="lbl">WLED</p>
       <div class="row"><input id="s-ip" placeholder="IP, z. B. 192.168.178.67"><button class="btn" id="b-wtest" style="flex:0 0 auto;width:auto">Testen</button></div>
@@ -254,6 +258,10 @@
   </section>
 </main>
 
+<div class="addbar hidden" id="addbar">
+  <div id="barinfo"><div class="n" id="barname"></div><div class="mut" id="barwhere"></div></div>
+  <button class="btn ok" id="b-save">✔ Eingelegt</button><button class="btn ok hidden" id="b-dupsave"></button>
+</div>
 <nav class="bottom">
   <button data-view="search" class="on"><b>🔎</b>Suchen</button>
   <button data-view="shelf"><b>▦</b>Regal</button>
@@ -280,5 +288,6 @@
 <script src="/static/deko.js"></script>
 <script src="/static/listen.js"></script>
 <script src="/static/spiele.js"></script>
+<script src="/static/pwa.js"></script>
 </body>
 </html>

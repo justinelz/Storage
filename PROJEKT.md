@@ -40,6 +40,7 @@ Zum Weiterarbeiten in einem neuen Chat: dieses Repo anhängen und auf diese Date
   - [ ] Timer an Home Assistant koppeln (Befehl gibt es: `/timer 10`, fehlt noch: Sprachbefehl, Durchsage am Ende)
   - [ ] Sonnenaufgang: Automation „Regal: Sonnenaufgang vor dem Wecker“ ist angelegt, aber aus – Justin schaltet sie ein
   - [ ] Musik-Visualizer: braucht einen Audioeingang (z. B. I2S-Mikrofon am ESP), WLED bringt die Effekte mit
+- [x] **1.7.0 – Einsortieren in Serie, PWA:** gepinnte Felder (`localStorage`, `LOOSE` = was standardmäßig geleert wird), Fach leuchtet dauerhaft (`/api/leds/hold` jede Minute, sonst nach 10 min zurück), schwebende Leiste, `manifest.webmanifest` + `sw.js` (immer zuerst vom Server)
 - [ ] **Später / vielleicht:** Etikett-/Barcode-Scan (LCSC/Mouser/Digikey) – von Justin verschoben, erstmal nicht nötig
 
 ## Wichtige Hinweise

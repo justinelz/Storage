@@ -76,6 +76,7 @@ class Wled:
         self.wake = threading.Event()
         self.frame = None                           # letztes Spielbild, damit nur Änderungen gesendet werden
         self.sunrise_gen = None
+        self.hold_gen = None
         self.timer_file = os.path.join(os.path.dirname(backup), "timer.json")
         try:
             with open(self.timer_file) as f:
@@ -108,7 +109,7 @@ class Wled:
         return sorted(out, key=lambda x: x["id"])
 
     # ---------- Leuchten ----------
-    def show(self, pixels, seconds=None, total=None, _gen=None, bri=None):
+    def show(self, pixels, seconds=None, total=None, _gen=None, bri=None, holdable=False):
         """pixels: Liste von (led_index, 'RRGGBB'). seconds=0 -> bleibt an bis restore()."""
         s = self.get_settings()
         if seconds is None:
@@ -119,6 +120,8 @@ class Wled:
                 return False                        # Meldung wurde inzwischen von etwas anderem abgelöst
             if _gen is None:
                 self.gen += 1
+            if holdable:
+                self.hold_gen = self.gen
             others = []
             if not self.active:
                 snap = self._state()
@@ -140,6 +143,14 @@ class Wled:
                 if seconds and seconds > 0:
                     self._start_timer(seconds)
             return True
+
+    def hold(self, seconds):
+        with self.lock:
+            ok = self.active and self.gen == self.hold_gen
+            if ok:
+                self._stop_timer()
+                self._start_timer(max(1, min(3600, seconds)))
+            return {"ok": ok, "busy": self.active and not ok}
 
     def _remember(self, snap):
         self.snapshot = snap

@@ -27,7 +27,7 @@ IMAGES = os.path.join(DATA, "images")
 DB_PATH = os.path.join(DATA, "regal.db")
 os.makedirs(IMAGES, exist_ok=True)
 
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 
 DEFAULT_SETTINGS = {
     "wled_ip": "",
@@ -158,6 +158,16 @@ wled = Wled(get_settings, grid.led_index, os.path.join(DATA, "wled-vorher.json")
 @app.route("/")
 def index():
     return send_from_directory(os.path.join(BASE, "static"), "index.html")
+
+
+@app.route("/sw.js")
+@app.route("/manifest.webmanifest")
+def pwa_files():
+    name = request.path[1:]
+    resp = send_from_directory(os.path.join(BASE, "static"), name,
+                               mimetype="text/javascript" if name == "sw.js" else "application/manifest+json")
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
 
 
 @app.route("/static/<path:name>")
@@ -297,7 +307,7 @@ def locate():
             cells += json.loads(row["cells"] or "[]")
     pixels = cells_to_pixels(cells, color, s)
     try:
-        wled.show(pixels, body.get("seconds"), total=int(s["rows"]) * int(s["cols"]))
+        wled.show(pixels, body.get("seconds"), total=int(s["rows"]) * int(s["cols"]), holdable=True)
     except Exception as e:
         return jsonify({"error": f"WLED nicht erreichbar: {e}"}), 502
     return jsonify({"ok": True, "leds": len(pixels)})
@@ -410,6 +420,12 @@ def deko():
         return jsonify({**wled.deko(), "presets": wled.presets(), "alerts": bilder.ALERTS, "error": wled.last_error})
     except Exception as e:
         return jsonify({"error": f"WLED nicht erreichbar: {e}"}), 502
+
+
+@app.route("/api/leds/hold", methods=["POST"])
+def leds_hold():
+    """Das zuletzt gezeigte Fach weiter leuchten lassen. ok=false: leuchtet nicht mehr, busy: etwas anderes läuft gerade."""
+    return jsonify(wled.hold(float((request.get_json(force=True) or {}).get("seconds") or 600)))
 
 
 @app.route("/api/leds/restore", methods=["POST"])
