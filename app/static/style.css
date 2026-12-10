@@ -64,6 +64,11 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--acc)}
 .cat.on{border-color:var(--acc);background:#2d1d10}
 .field{margin-bottom:12px}
 .field .chips{margin:6px 0 0}
+.chips.units{gap:0;flex-wrap:nowrap}
+.chips.units .chip{flex:1;border-radius:0;margin-left:-1px;font-weight:600}
+.chips.units .chip:first-child{border-radius:999px 0 0 999px;margin-left:0}
+.chips.units .chip:last-child{border-radius:0 999px 999px 0}
+.chips.units .chip.on{position:relative}
 .pics{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;min-height:10px}
 .pics img{flex:0 0 84px;width:84px;height:84px;object-fit:contain;background:#fff;border-radius:10px;border:3px solid transparent}
 .pics img.on{border-color:var(--acc)}

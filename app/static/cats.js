@@ -1,16 +1,19 @@
-// Kategorien: f = Felder [Schlüssel, Bezeichnung, Vorschläge, Einheit], en = englischer Suchbegriff
+// Kategorien: f = Felder [Schlüssel, Bezeichnung, Vorschläge, Einheit, Reiter], en = englischer Suchbegriff
+// Reiter (nur beim Wert): [Anhang, Beschriftung, Zahlen, Standard?] → Bubble „4.7“ im Reiter „kΩ“ ergibt „4.7k“
+const E6 = [1, 1.5, 2.2, 3.3, 4.7, 6.8];
+const dek = (...d) => d.flatMap(f => E6.map(n => +(n * f).toPrecision(3)));
 const CATS = [
  {id:'widerstand',l:'Widerstand',i:'〰️',en:'resistor',f:[
-   ['wert','Wert',['10','100','220','330','470','1k','2.2k','4.7k','10k','47k','100k','1M'],'Ω'],
+   ['wert','Wert',[],'Ω',[['','Ω',dek(1,10,100)],['k','kΩ',dek(1,10,100),1],['M','MΩ',[1,2.2,4.7,10]]]],
    ['bau','Bauform',['THT','0603','0805','1206']],
    ['p','Leistung',['1/4 W','1/2 W','1 W'],'']]},
  {id:'kondensator',l:'Kondensator',i:'⏸️',en:'capacitor',f:[
-   ['wert','Wert',['10p','22p','100p','1n','10n','100n','1µ','10µ'],'F'],
+   ['wert','Wert',[],'F',[['p','pF',dek(1,10,100)],['n','nF',dek(1,10,100),1],['µ','µF',[1,2.2,4.7,10,22,47,100]]]],
    ['typ','Typ',['Keramik','Folie','Tantal']],
    ['bau','Bauform',['THT','0603','0805','1206']],
    ['u','Spannung',['16','25','50','63','100'],'V']]},
  {id:'elko',l:'Elko',i:'🔋',en:'electrolytic capacitor',f:[
-   ['wert','Wert',['1µ','10µ','47µ','100µ','220µ','470µ','1000µ','2200µ'],'F'],
+   ['wert','Wert',[],'F',[['µ','µF',[0.1,0.22,0.47,1,2.2,3.3,4.7,10,22,33,47,68,100,220,330,470,680,1000,2200,3300,4700],1]]],
    ['u','Spannung',['10','16','25','35','50','63'],'V'],
    ['bau','Bauform',['THT','SMD']]]},
  {id:'led',l:'LED',i:'💡',en:'led',f:[
@@ -42,13 +45,13 @@ const CATS = [
  {id:'taster',l:'Taster / Schalter',i:'🔘',en:'switch',f:[
    ['typ','Typ',['Taster 6×6','Taster 12×12','Kippschalter','Schiebeschalter','DIP-Schalter','Encoder']]]},
  {id:'poti',l:'Poti',i:'🎛️',en:'potentiometer',f:[
-   ['wert','Wert',['1k','10k','50k','100k'],'Ω'],
+   ['wert','Wert',[],'Ω',[['','Ω',[100,200,220,250,470,500]],['k','kΩ',[1,2,2.2,4.7,5,10,20,22,47,50,100,200,250,470,500],1],['M','MΩ',[1,2]]]],
    ['typ','Typ',['Dreh','Trimmer','Schiebe']]]},
  {id:'spule',l:'Spule / Quarz',i:'🌀',en:'inductor',f:[
    ['typ','Typ',['Spule','Quarz','Ferrit']],
-   ['wert','Wert',['10µH','22µH','100µH','8 MHz','16 MHz'],'']]},
+   ['wert','Wert',[],'',[['µH','µH',[1,2.2,3.3,4.7,10,15,22,33,47,68,100,220,330,470],1],['mH','mH',[1,2.2,4.7,10]],[' MHz','MHz',[4,8,12,16,20,25]]]]]},
  {id:'sicherung',l:'Sicherung',i:'🧯',en:'fuse',f:[
-   ['wert','Wert',['0,5','1','2','5','10'],'A'],
+   ['wert','Wert',['0,1','0,25','0,5','1','1,6','2','3,15','4','5','6,3','8','10','15','20'],'A'],
    ['typ','Typ',['5×20','Kfz','Polyfuse']]]},
  {id:'schraube',l:'Schraube',i:'🔩',en:'screw',f:[
    ['gew','Gewinde',['M2','M2.5','M3','M4','M5']],
