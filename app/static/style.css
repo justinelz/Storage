@@ -150,3 +150,4 @@ body.hasbar main{padding-bottom:90px}
 body.hasbar .toast{bottom:calc(150px + env(safe-area-inset-bottom))}
 body.kbd nav.bottom{display:none}body.kbd .addbar{bottom:8px}
 .addbar.dup{background:#2a1214;border-color:var(--bad)}.addbar.dup #barname{color:#ff9a9d}
+.detailmx .mx i{cursor:pointer}

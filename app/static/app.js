@@ -261,7 +261,15 @@ function openDetail(p, light = true) {
   sh.firstChild.append(Object.assign(el('button', { className: 'iconbtn' }, '✕'), { onclick: closeDetail }));
   if (p.image) { const h = el('div', { className: 'hero' }); h.style.backgroundImage = `url("${p.image}")`; sh.append(h); }
   sh.append(el('p', { className: 'dname' }, esc(p.name)), el('div', { className: 'slot' }, whereHtml(x)));
-  if (x) { const box = el('div'); drawMatrix(box, { only: x.mag, hl: { [rc(x)]: 'hl' } }); sh.append(box); }
+  if (x) {
+    // Antippen springt direkt zum Teil im Nachbarfach
+    const box = el('div', { className: 'detailmx' });
+    drawMatrix(box, { only: x.mag, hl: { [rc(x)]: 'hl' }, onTap: y => {
+      if (y === x) return locate([x], 0);
+      if (y.part) { openDetail(y.part); $('#detailsheet').scrollTop = 0; } else { locate([y]); toast((y.blocked ? 'Gesperrt · ' : 'Frei · ') + whereTxt(y)); }
+    } });
+    sh.append(box, el('p', { className: 'mut center', style: 'margin:4px 0 0;font-size:13px' }, 'Fach antippen → zum Teil daneben springen'));
+  }
   // Menge
   const qb = el('div', { className: 'qtybox' });
   const minus = el('button', {}, '−'), plus = el('button', {}, '＋');
