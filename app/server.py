@@ -3,8 +3,12 @@
 Kleiner Flask-Server mit SQLite. Liefert die Web-App aus, speichert Teile
 und Einstellungen und steuert WLED (mit Rückkehr zur Deko-Animation).
 """
+import hashlib
+import hmac
 import json
 import os
+import secrets
+import socket
 import re
 import sqlite3
 import threading
@@ -13,7 +17,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
-from flask import Flask, jsonify, request, send_from_directory, g
+from flask import Flask, jsonify, request, send_from_directory, g, session, redirect, Response
 
 import bilder
 import grid
@@ -27,7 +31,7 @@ IMAGES = os.path.join(DATA, "images")
 DB_PATH = os.path.join(DATA, "regal.db")
 os.makedirs(IMAGES, exist_ok=True)
 
-VERSION = "1.8.0"
+VERSION = "1.8.1"
 
 DEFAULT_SETTINGS = {
     "wled_ip": "",
@@ -51,6 +55,93 @@ DEFAULT_SETTINGS = {
 }
 
 app = Flask(__name__, static_folder=None)
+
+# ---------------------------------------------------------------- Zugang von außen (Tailscale Funnel)
+# Im Heimnetz (http://<Pi>:5050, Home Assistant) bleibt alles offen. Alles, was über den
+# Tailscale-Container kommt (Funnel = Internet), braucht das Passwort aus REGAL_PASSWORT.
+# Erkannt wird das an der Absender-IP: Von außen kommt man nur über diesen Container.
+AUTH_PW = os.environ.get("REGAL_PASSWORT", "")
+PROXY_HOST = os.environ.get("REGAL_PROXY_HOST", "smart-regal-tailscale")
+AUTH_TAG = hashlib.sha256(("regal:" + AUTH_PW).encode()).hexdigest()[:16]   # neues Passwort = alle abgemeldet
+_key_file = os.path.join(DATA, "secret.key")
+if not os.path.exists(_key_file):
+    with open(_key_file, "w") as f:
+        f.write(secrets.token_hex(32))
+with open(_key_file) as f:
+    app.secret_key = f.read().strip()
+app.config.update(SESSION_COOKIE_SECURE=True, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
+                  SESSION_COOKIE_NAME="regal", PERMANENT_SESSION_LIFETIME=86400 * 365)
+_proxy = {"ips": set(), "t": 0.0}
+_login_lock = threading.Lock()
+_fails = []          # Zeitpunkte falscher Versuche (gilt für alle, da von außen alles über den Proxy kommt)
+OPEN_PATHS = {"/login", "/manifest.webmanifest", "/sw.js", "/static/icon-192.png", "/static/icon-512.png", "/static/style.css"}
+
+
+def proxy_ips():
+    if time.time() - _proxy["t"] > 30:
+        try:
+            _proxy["ips"] = set(socket.gethostbyname_ex(PROXY_HOST)[2])
+        except OSError:
+            pass                                       # Container gerade weg: alte IPs behalten
+        _proxy["t"] = time.time()
+    return _proxy["ips"]
+
+
+def from_outside():
+    return request.remote_addr in proxy_ips() or "Tailscale-Funnel-Request" in request.headers
+
+
+LOGIN_HTML = """<!doctype html><html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0f1216">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/static/icon-192.png">
+<title>Smart-Regal</title><style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0f1216;color:#e8eaed;font:16px system-ui,sans-serif}
+form{width:min(320px,86vw);display:flex;flex-direction:column;gap:12px}
+h1{font-size:22px;margin:0 0 4px}input,button{font:inherit;padding:12px;border-radius:10px;border:1px solid #2c333b;background:#181d23;color:inherit}
+button{background:#2f7d4f;border:0;font-weight:600}.e{color:#ff8a80;min-height:1.2em;margin:0}
+</style></head><body><form method="post" action="/login"><h1>Smart-Regal</h1>
+%s<input type="password" name="pw" placeholder="Passwort" autocomplete="current-password" autofocus required>
+<button>Öffnen</button></form></body></html>"""
+
+
+def login_page(msg="", status=401):
+    body = LOGIN_HTML % (f'<p class="e">{msg}</p>' if msg else "")
+    return Response(body, status=status, mimetype="text/html", headers={"Cache-Control": "no-store"})
+
+
+@app.before_request
+def check_access():
+    if not from_outside() or request.path in OPEN_PATHS:
+        return None
+    if not AUTH_PW:
+        return Response("Zugang von außen ist gesperrt: In Portainer beim Stack REGAL_PASSWORT setzen.",
+                        status=403, mimetype="text/plain; charset=utf-8")
+    if session.get("ok") == AUTH_TAG:
+        return None
+    if request.path.startswith("/api/") or request.path.startswith("/images/"):
+        return jsonify({"error": "Bitte neu anmelden", "login": True}), 401
+    return login_page()
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "GET" or not from_outside():
+        return redirect("/")
+    if not AUTH_PW:
+        return redirect("/")
+    with _login_lock:                                  # ein Versuch nach dem anderen, Fehlversuche bremsen
+        now = time.time()
+        _fails[:] = [t for t in _fails if now - t < 300]
+        if len(_fails) >= 10:
+            return login_page("Zu viele Versuche, bitte in ein paar Minuten nochmal.", 429)
+        if hmac.compare_digest(request.form.get("pw", "").encode(), AUTH_PW.encode()):
+            session.permanent = True
+            session["ok"] = AUTH_TAG
+            return redirect("/")
+        _fails.append(now)
+        time.sleep(1)
+    return login_page("Falsches Passwort.")
+
 
 # ---------------------------------------------------------------- Datenbank
 _db_lock = threading.Lock()

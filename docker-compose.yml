@@ -8,16 +8,17 @@ services:
       - "5050:5050"
     environment:
       - TZ=Europe/Berlin
+      - REGAL_PASSWORT=${REGAL_PASSWORT:-}
     volumes:
       - regal-data:/data
 
-  # HTTPS über Tailscale: https://regal.<dein-tailnet>.ts.net (nur im eigenen Tailnet erreichbar).
+  # HTTPS über Tailscale Funnel: https://regal.<dein-tailnet>.ts.net, auch ohne VPN aus dem Internet.
+  # Von dort aus braucht die App das Passwort REGAL_PASSWORT (im Heimnetz nicht).
   # Anmelden: einmal den Link aus den Container-Logs öffnen, oder TS_AUTHKEY in Portainer setzen.
   tailscale:
     build: ./tailscale
     pull_policy: build
     container_name: smart-regal-tailscale
-    hostname: regal
     restart: unless-stopped
     environment:
       - TS_HOSTNAME=regal

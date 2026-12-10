@@ -5,11 +5,11 @@
   "Web": {
     "${TS_CERT_DOMAIN}:443": {
       "Handlers": {
-        "/": { "Proxy": "http://regal:5050" }
+        "/": { "Proxy": "http://smart-regal:5050" }
       }
     }
   },
   "AllowFunnel": {
-    "${TS_CERT_DOMAIN}:443": false
+    "${TS_CERT_DOMAIN}:443": true
   }
 }
