@@ -27,7 +27,7 @@ IMAGES = os.path.join(DATA, "images")
 DB_PATH = os.path.join(DATA, "regal.db")
 os.makedirs(IMAGES, exist_ok=True)
 
-VERSION = "1.7.4"
+VERSION = "1.8.0"
 
 DEFAULT_SETTINGS = {
     "wled_ip": "",
@@ -345,8 +345,41 @@ def alert_response(name):
     return jsonify({"ok": True, "speech": ""})
 
 
+TEXT_COLORS = {"weiß": "FFFFFF", "weiss": "FFFFFF", "rot": "FF0000", "grün": "00FF20", "gruen": "00FF20", "blau": "0040FF",
+               "gelb": "FFC000", "orange": "FF6000", "lila": "B000FF", "pink": "FF2080", "türkis": "00E0FF"}
+
+
+def text_response(text, color="", passes=2):
+    """Lauftext, danach zurück zum Zustand von vorher (Uhr inklusive). Erstes Wort darf eine Farbe sein: „rot Hallo“, „#FF0000 Hallo“."""
+    text = " ".join(str(text).split())
+    first = (text.split(" ", 1) + [""])[:2]
+    if not color and (first[0].lower() in TEXT_COLORS or re.fullmatch(r"#[0-9A-Fa-f]{6}", first[0])) and first[1]:
+        color, text = first
+    color = TEXT_COLORS.get(color.lower(), color.lstrip("#").upper()) if color else "FFFFFF"
+    if not re.fullmatch(r"[0-9A-F]{6}", color):
+        color = "FFFFFF"
+    text = text[:120]
+    if not text:
+        return jsonify({"error": "Text fehlt", "speech": "Welcher Text?"}), 400
+    frames, step = bilder.ticker(text, color), 0.15
+    try:
+        wled.play(frames, step, seconds=min(90, len(frames) * step * max(1, min(5, int(passes)))))
+    except Exception as e:
+        return jsonify({"error": f"WLED nicht erreichbar: {e}", "speech": "Das Licht am Regal antwortet gerade nicht."}), 502
+    return jsonify({"ok": True, "speech": ""})
+
+
+@app.route("/api/text", methods=["POST"])
+def api_text():
+    """Body: {text, color?, passes?} – für Home Assistant später auch als /text … über /api/voice/search."""
+    b = request.get_json(force=True) or {}
+    return text_response(b.get("text") or "", str(b.get("color") or ""), b.get("passes") or 2)
+
+
 def command(name, arg=""):
-    """/meldung waschmaschine · /timer 10 · /timer aus · /sonnenaufgang 20 (Minuten) · /an · /aus"""
+    """/meldung waschmaschine · /timer 10 · /timer aus · /sonnenaufgang 20 (Minuten) · /an · /aus · /text [Farbe] Hallo"""
+    if name.lower() in ("text", "lauftext"):
+        return text_response(arg)
     name, arg = name.lower(), arg.strip().lower()
     if name == "meldung":
         return alert_response(arg)
@@ -402,11 +435,66 @@ def api_game():
     if len(px) != rows * cols * 6 or not re.fullmatch(r"[0-9A-F]+", px):
         return jsonify({"error": "Ungültiges Bild"}), 400
     pixels = [(grid.led_index(i // cols, i % cols, s), px[i * 6:i * 6 + 6]) for i in range(rows * cols)]
+    if isinstance(b.get("pong"), dict):
+        pong_host(b["pong"])
     try:
         gen = wled.game(pixels, b.get("gen"))
     except Exception as e:
         return jsonify({"error": f"WLED nicht erreichbar: {e}"}), 502
-    return jsonify({"gen": gen}) if gen is not None else (jsonify({"error": "Unterbrochen"}), 409)
+    if gen is None:
+        return jsonify({"error": "Unterbrochen"}), 409
+    return jsonify({"gen": gen, **({"pong": pong_state()} if "pong" in b else {})})
+
+
+# ---------------------------------------------------------------- Pong zu zweit
+# Das Spiel läuft auf dem Handy, das es gestartet hat. Das zweite Handy schickt nur seine Schlägerposition hierher,
+# das erste bekommt sie mit der Antwort auf jedes Bild zurück (/api/game) – so braucht es keine eigene Verbindung.
+PONG = {"open": False, "host": 0.0, "guest": 0.0, "pos": 0.5, "score": [0, 0], "over": False, "paused": False, "win": 7}
+_pong_lock = threading.Lock()
+
+
+def pong_state():
+    with _pong_lock:
+        now = time.monotonic()
+        if PONG["open"] and now - PONG["host"] > 12:          # erstes Handy ist weg
+            PONG["open"] = False
+        return {"open": PONG["open"], "joined": PONG["open"] and now - PONG["guest"] < 15, "pos": PONG["pos"],
+                "score": PONG["score"], "over": PONG["over"], "paused": PONG["paused"], "win": PONG["win"]}
+
+
+def pong_host(d):
+    with _pong_lock:
+        if d.get("open") is False:
+            PONG["open"] = False
+            return
+        if not PONG["open"]:
+            PONG.update(open=True, guest=0.0, pos=0.5)
+        PONG["host"] = time.monotonic()
+        try:
+            PONG["score"] = [int(x) for x in d.get("score", [0, 0])][:2]
+        except (TypeError, ValueError):
+            pass
+        PONG["over"], PONG["paused"] = bool(d.get("over")), bool(d.get("paused"))
+        PONG["win"] = int(d.get("win") or 7)
+
+
+@app.route("/api/pong", methods=["GET", "POST"])
+def api_pong():
+    """GET → Zustand. POST {pos: 0…1} vom zweiten Handy, {open:false} vom ersten zum Beenden."""
+    if request.method == "POST":
+        b = request.get_json(force=True) or {}
+        if b.get("open") is False:
+            pong_host(b)
+        elif "pos" in b:
+            try:
+                pos = max(0.0, min(1.0, float(b["pos"])))
+            except (TypeError, ValueError):
+                return jsonify({"error": "Ungültige Position"}), 400
+            with _pong_lock:
+                if not PONG["open"]:
+                    return jsonify({"error": "Gerade läuft kein Pong"}), 409
+                PONG["pos"], PONG["guest"] = pos, time.monotonic()
+    return jsonify(pong_state())
 
 
 # ---------------------------------------------------------------- Rekorde der Spiele

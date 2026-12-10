@@ -21,7 +21,7 @@ async function loadScores() {
 }
 // Punkte sichern – beim Verlieren, aber auch beim Abbrechen, Pausieren und Schließen. Gibt zurück, ob es ein Rekord ist.
 function saveScore(g) {
-  if (!g || !g.score || g.score <= (g.saved || 0)) return !!g?.record;
+  if (!g || g.noScore || !g.score || g.score <= (g.saved || 0)) return !!g?.record;
   g.saved = g.score;
   const rec = g.score > best(g.id);
   if (rec) { HS[g.id] = { score: g.score, date: new Date().toISOString().slice(0, 10) }; try { localStorage.setItem('regal-best-' + g.id, g.score); } catch {} }
@@ -94,13 +94,99 @@ function Tetris() {
   return g;
 }
 
+
+// ------------------------------------------------------- Pong (unten du, oben das Regal oder ein zweites Handy)
+// Spielfeld sind die Reihen 0–16, Reihe 17 (die großen Fächer unten) bleibt dunkel.
+function Pong(duo) {
+  const W = GW, PH = 17, PW = 4, MAX = W - PW, WIN = 7;
+  const g = { id: duo ? 'pong2' : 'pong', make: () => Pong(duo), name: duo ? 'Pong zu zweit' : 'Pong', score: 0, over: false, noScore: true, duo, waiting: duo };
+  const sc = [0, 0];                 // [unten (du), oben]
+  let p1 = 6, p2 = 6, bx, by, vx, vy, hits, pause = 0, cpuSlow = 0;
+  const serve = toTop => { bx = 6 + rnd(4); by = toTop ? 9 : 7; vx = rnd(2) ? 1 : -1; vy = toTop ? -1 : 1; hits = 0; pause = 8; };
+  serve(rnd(2));
+  g.delay = () => pause ? 120 : Math.max(60, 150 - hits * 6);
+  g.move = x => { p1 = Math.max(0, Math.min(MAX, x)); };
+  g.key = k => { if (k === 'left') g.move(p1 - 1); if (k === 'right') g.move(p1 + 1); };
+  g.pos = () => p1 / MAX;
+  const on = (x, p) => x >= p && x < p + PW;
+  const bounce = p => { const o = bx + vx - p; vx = o <= 0 ? -1 : o >= PW - 1 ? 1 : vx || (rnd(2) ? 1 : -1); if (o === 1 || o === 2) vx = rnd(3) ? vx : 0; hits++; buzz(15); };
+  const point = top => {
+    sc[top ? 1 : 0]++; g.score = sc[0]; buzz(top ? [80, 40, 80] : 40);
+    if (sc[0] >= WIN || sc[1] >= WIN) { g.over = true; g.won = sc[0] > sc[1]; return; }
+    serve(!top);
+  };
+  g.step = () => {
+    if (g.waiting) return;
+    if (!duo && ++cpuSlow % (hits > 8 ? 1 : 2) === 0) {          // Regal-Gegner: läuft dem Ball hinterher, nicht perfekt
+      const want = vy < 0 ? bx - 1 - rnd(2) + (vx > 0 ? 1 : 0) : 6;
+      if (rnd(10) < 9) p2 += Math.sign(want - p2);
+      p2 = Math.max(0, Math.min(MAX, p2));
+    }
+    if (pause) { pause--; return; }
+    if (bx + vx < 0 || bx + vx >= W) vx = -vx;
+    if (by + vy === PH - 1) { if (on(bx + vx, p1) || on(bx, p1)) { bounce(p1); vy = -1; if (bx + vx < 0 || bx + vx >= W) vx = -vx; } else { bx += vx; by += vy; return point(true); } }
+    else if (by + vy === 0) { if (on(bx + vx, p2) || on(bx, p2)) { bounce(p2); vy = 1; if (bx + vx < 0 || bx + vx >= W) vx = -vx; } else { bx += vx; by += vy; return point(false); } }
+    bx += vx; by += vy;
+  };
+  g.draw = () => {
+    const p = blank();
+    if (pause || g.over || g.waiting) {                            // Spielstand als Punkte: oben rot, unten grün
+      for (let i = 0; i < sc[1]; i++) p[3 * GW + 1 + i * 2] = 'FF3000';
+      for (let i = 0; i < sc[0]; i++) p[13 * GW + 1 + i * 2] = '00FF40';
+    }
+    for (let i = 0; i < PW; i++) { p[(PH - 1) * GW + p1 + i] = '00FF40'; p[p2 + i] = g.waiting ? '401000' : 'FF3000'; }
+    if (!g.over && !g.waiting && (!pause || pause % 2)) p[by * GW + bx] = 'FFFFFF';
+    return p;
+  };
+  g.badge = () => `${sc[0]} : ${sc[1]}`;
+  g.overText = () => `<b>${g.won ? 'Gewonnen!' : duo ? 'Oben hat gewonnen.' : 'Das Regal hat gewonnen.'}</b> ${sc[0]} : ${sc[1]}`;
+  if (duo) {
+    g.netOut = () => ({ score: [sc[0], sc[1]], over: g.over, paused: !!g.paused, win: WIN });
+    g.net = st => {
+      if (!st) return;
+      p2 = Math.round((st.pos ?? 0.5) * MAX);
+      if (g.waiting && st.joined) { g.waiting = false; serve(rnd(2)); buzz([30, 30, 30]); drawGameUi(); }
+    };
+  }
+  return g;
+}
+
+// Zweites Handy bei „Pong zu zweit“: schickt nur die eigene Schlägerposition, das Spiel läuft auf dem ersten.
+let guest = null;
+function joinPong() {
+  stopGame();
+  guest = { pos: 0.5, sending: false, dirty: true, st: null, beat: setInterval(() => { guest && (guest.dirty = true, guestSend()); }, 2000) };
+  keepAwake(true); guestSend(); drawGameUi();
+}
+function leaveGuest() { if (!guest) return; clearInterval(guest.beat); guest = null; keepAwake(false); }
+async function guestSend() {
+  const me = guest; if (!me || me.sending) return;
+  me.sending = true;
+  while (guest === me && me.dirty) {
+    me.dirty = false;
+    try { me.st = await api('/api/pong', 'POST', { pos: me.pos }); } catch (e) { me.st = { open: false, msg: e.message }; }
+    if (guest === me) guestUi();
+  }
+  me.sending = false;
+}
+function guestMove(p) { if (!guest) return; const v = Math.max(0, Math.min(1, p)); if (v === guest.pos) return; guest.pos = v; guest.dirty = true; guestSend(); guestUi(); }
+function guestUi() {
+  const st = guest && guest.st, s = $('#guestscore'), m = $('#guestmsg'), k = $('#guestknob');
+  if (k) k.style.left = (guest.pos * 75) + '%';
+  if (!st) return;
+  if (s && st.score) s.textContent = `${st.score[1]} : ${st.score[0]}`;
+  if (m) m.innerHTML = !st.open ? '<b>Kein Spiel offen.</b> ' + esc(st.msg || 'Das erste Handy hat Pong beendet.') : st.over ? (st.score[1] > st.score[0] ? '<b>Du hast gewonnen! 🎉</b>' : '<b>Unten hat gewonnen.</b>') : st.paused ? 'Pause' : 'Du spielst oben (rot). Wisch hier unten hin und her.';
+}
+
 // ------------------------------------------------------- Ablauf
 const buzz = x => navigator.vibrate && navigator.vibrate(x);
 $('#b-games').onclick = () => show('game');
 $('#b-gamex').onclick = () => show('deko');
-function renderGame() { stopGame(); drawGameUi(); loadScores(); }
+let pongOpen = false;
+function renderGame() { stopGame(); pongOpen = false; drawGameUi(); loadScores(); api('/api/pong').then(st => { pongOpen = st.open && !st.joined; if (view === 'game' && !game && !guest && pongOpen) drawGameUi(); }).catch(() => {}); }
 function stopGame() {
-  clearTimeout(gameTick); gameTick = null; keepAwake(false); saveScore(game);
+  clearTimeout(gameTick); gameTick = null; keepAwake(false); saveScore(game); leaveGuest();
+  if (game && game.netOut) api('/api/pong', 'POST', { open: false }).catch(() => {});
   if (gameGen !== null) ledsOff();
   game = null; gameGen = null; gameDirty = false;
 }
@@ -135,8 +221,8 @@ async function pushFrame(changed) {
   while (game && gameDirty) {
     gameDirty = false; const me = game;
     try {
-      const r = await api('/api/game', 'POST', { px: game.draw().join(''), gen: gameGen });
-      if (game === me) { gameGen = r.gen; gameLast = Date.now(); } else if (!game) ledsOff();
+      const r = await api('/api/game', 'POST', { px: game.draw().join(''), gen: gameGen, pong: game.netOut && game.netOut() });
+      if (game === me) { gameGen = r.gen; gameLast = Date.now(); if (game.net) game.net(r.pong); } else if (!game) ledsOff();
     } catch (e) {
       if (game === me) { gameGen = null; gameDirty = false; if (!game.paused && !game.over) pauseGame(e.message === 'Unterbrochen' ? 'Das Regal hat kurz etwas anderes gezeigt.' : e.message); }
       break;
@@ -157,9 +243,32 @@ function paintBoard(px) {
 }
 function drawGameUi() {
   const box = $('#gamebox'); box.innerHTML = ''; gameCtx = null;
+  if (guest) {
+    box.append(el('div', { className: 'sheethead' }, '<b>🏓 Pong zu zweit</b><span class="badge" id="guestscore">0 : 0</span>'));
+    box.append(el('p', { id: 'guestmsg', className: 'center', style: 'margin:10px 0' }, 'Verbinde …'));
+    const strip = el('div', { className: 'pongstrip' }, '<div id="guestknob"></div>');
+    const at = e => { const r = strip.getBoundingClientRect(); guestMove((e.clientX - r.left - r.width / 8) / (r.width * 0.75)); };
+    strip.onpointerdown = e => { strip.setPointerCapture(e.pointerId); at(e); }; strip.onpointermove = e => { if (e.buttons || e.pointerType === 'touch') at(e); };
+    const pad = el('div', { className: 'gpad pong' });
+    [['left', '◀', -1], ['right', '▶', 1]].forEach(([k, l, d]) => { const b = el('button', { className: 'g-' + k }, l); let rep; const stop = () => clearInterval(rep);
+      b.onpointerdown = e => { e.preventDefault(); stop(); guestMove(guest.pos + d / 12); rep = setInterval(() => b.isConnected ? guestMove(guest.pos + d / 12) : stop(), 90); };
+      b.onpointerup = b.onpointerleave = b.onpointercancel = stop; pad.append(b); });
+    const x = el('button', { className: 'btn', style: 'margin-top:10px;width:100%' }, 'Verlassen'); x.onclick = () => { leaveGuest(); drawGameUi(); };
+    box.append(strip, pad, x); guestUi(); return;
+  }
   if (!game) {
     box.append(el('p', { className: 'mut', style: 'margin-top:0' }, 'Gespielt wird auf dem Regal, gesteuert mit dem Handy: Knöpfe oder Wischen.'));
     [[Snake, '🐍 Snake', 'snake'], [Tetris, '🧱 Tetris', 'tetris']].forEach(([make, l, id]) => { const b = el('button', { className: 'btn acc big' }, `${l}<br><span style="font-weight:400;font-size:14px">Rekord: ${bestTxt(id)}</span>`); b.onclick = () => startGame(make); box.append(b); });
+    if (pongOpen) { const j = el('button', { className: 'btn acc big' }, '🏓 Pong beitreten<br><span style="font-weight:400;font-size:14px">Ein anderes Handy wartet auf dich</span>'); j.onclick = joinPong; box.append(j); }
+    box.append(el('p', { style: 'margin:14px 0 6px' }, '<b>🏓 Pong</b> <span class="mut">– du spielst unten</span>'));
+    const pg = el('div', { className: 'grid2' }), a = el('button', { className: 'btn' }, 'Gegen das Regal'), b = el('button', { className: 'btn' }, 'Zu zweit (2 Handys)');
+    a.onclick = () => startGame(() => Pong(false)); b.onclick = () => startGame(() => Pong(true));
+    pg.append(a, b); box.append(pg);
+    box.append(el('p', { style: 'margin:18px 0 6px' }, '<b>📜 Lauftext</b> <span class="mut">– später auch aus Home Assistant: <code>/text rot Hallo</code></span>'));
+    const tf = el('div', { className: 'grid2' }), ti = el('input', { placeholder: 'Text fürs Regal', maxLength: 120 }), tb = el('button', { className: 'btn' }, 'Zeigen');
+    tb.onclick = async () => { if (!ti.value.trim()) return ti.focus(); tb.disabled = true; try { await api('/api/text', 'POST', { text: ti.value }); toast('Läuft übers Regal'); } catch (e) { toast(e.message); } tb.disabled = false; };
+    ti.onkeydown = e => { if (e.key === 'Enter') tb.click(); };
+    tf.append(ti, tb); box.append(tf);
     return;
   }
   const head = el('div', { className: 'sheethead' }, `<b>${game.name}</b>`);
@@ -167,11 +276,20 @@ function drawGameUi() {
   const cv = el('canvas', { id: 'gameboard', width: GW * 25, height: GH * 20 });
   box.append(head, cv);
   if (game.over || game.paused) {
-    box.append(el('p', { className: 'center', style: 'margin:10px 0' }, game.over ? `<b>Vorbei!</b> ${game.score} Punkte${game.record ? ' – neuer Rekord 🎉' : ` · Rekord ${bestTxt(game.id)}`}` : `<b>Pause</b>${game.msg ? '<br><span class="mut">' + esc(game.msg) + '</span>' : ''}`));
+    box.append(el('p', { className: 'center', style: 'margin:10px 0' }, game.over ? game.overText ? game.overText() : `<b>Vorbei!</b> ${game.score} Punkte${game.record ? ' – neuer Rekord 🎉' : ` · Rekord ${bestTxt(game.id)}`}` : `<b>Pause</b>${game.msg ? '<br><span class="mut">' + esc(game.msg) + '</span>' : ''}`));
     const g = el('div', { className: 'grid2' }), a = el('button', { className: 'btn acc' }, game.over ? 'Nochmal' : 'Weiter'), b = el('button', { className: 'btn' }, 'Anderes Spiel');
-    const make = game.id === 'snake' ? Snake : Tetris;
+    const make = game.make || (game.id === 'snake' ? Snake : Tetris);
     a.onclick = () => game.over ? startGame(make) : pauseGame(); b.onclick = renderGame;
     g.append(a, b); box.append(g);
+  } else if (game.move) {
+    if (game.waiting) box.append(el('p', { className: 'center', style: 'margin:10px 0' }, '<b>Warte aufs zweite Handy …</b><br><span class="mut">Dort Regal-App öffnen → Deko → Spiele → „Pong beitreten“. Bis dahin kannst du deinen Schläger schon schieben.</span>'));
+    const pad = el('div', { className: 'gpad pong' });
+    [['left', '◀'], ['pause', '⏸'], ['right', '▶']].forEach(([k, l]) => { const b = el('button', { className: 'g-' + k }, l); let rep; const stop = () => clearInterval(rep);
+      b.onpointerdown = e => { e.preventDefault(); stop(); if (k === 'pause') return pauseGame(); gameKey(k); rep = setInterval(() => b.isConnected ? gameKey(k) : stop(), 70); };
+      b.onpointerup = b.onpointerleave = b.onpointercancel = stop; b.oncontextmenu = e => e.preventDefault(); pad.append(b); });
+    box.append(pad);
+    const at = e => { const r = cv.getBoundingClientRect(); game && game.move && (game.move(Math.round((e.clientX - r.left) / r.width * GW - 2)), pushFrame(true)); };
+    cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); at(e); }; cv.onpointermove = e => { if (e.buttons || e.pointerType === 'touch') at(e); };
   } else {
     const pad = el('div', { className: 'gpad' }), t = game.id === 'tetris';
     [['up', t ? '⟳' : '▲'], ['left', '◀'], ['down', '▼'], ['right', '▶'], t ? ['drop', '⤓'] : null, ['pause', '⏸']].filter(Boolean).forEach(([k, l]) => {
@@ -190,7 +308,7 @@ function drawGameUi() {
   }
   paintBoard(game.draw()); scoreLoop();
 }
-function scoreLoop() { const s = $('#gamescore'); if (s && game) { s.textContent = game.score + ' Punkte'; requestAnimationFrame(scoreLoop); } }
+function scoreLoop() { const s = $('#gamescore'); if (s && game) { s.textContent = game.badge ? game.badge() : game.score + ' Punkte'; requestAnimationFrame(scoreLoop); } }
 document.addEventListener('keydown', e => {
   if (view !== 'game' || !game) return;
   const k = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', ' ': 'drop', p: 'pause' }[e.key];
