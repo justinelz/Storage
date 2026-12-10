@@ -44,8 +44,8 @@ Spotlight kann parallel weiterlaufen (Port 5000). Die Daten des Smart-Regals lie
 
 ## Sprache (Suche und Inventur)
 
-Das Mikrofon im Browser funktioniert nur über HTTPS. Im Heimnetz (http://…) sperrt Chrome es.
-Lösung kommt mit Tailscale (Phase 4). Bis dahin in Chrome am Handy:
+Das Mikrofon im Browser funktioniert nur über HTTPS. Am einfachsten über Tailscale (siehe „HTTPS über Tailscale“).
+Ohne Tailscale geht es nur mit einer Chrome-Freigabe am Handy:
 `chrome://flags/#unsafely-treat-insecure-origin-as-secure` → `http://<IP-vom-Pi>:5050` eintragen → Neustart.
 
 **Inventur freihändig:** Inventur starten → „🎤 Freihändig zählen“. Das Regal sagt das Teil an, du sagst die Zahl, es bestätigt und macht weiter.
@@ -72,15 +72,36 @@ rest_command:
 
 2. Automation mit Satz-Auslöser (z. B. `wo (ist|sind|liegt|liegen) [denn] {teil}`), die `rest_command.regal_suche` mit `text: "{{ trigger.sentence }}"` (ganzer Satz, damit „4,7“ heil bleibt) aufruft und `speech` aus der Antwort als Gesprächsantwort setzt.
 
+## HTTPS über Tailscale (kostenlos)
+
+Der Stack startet neben dem Regal einen Tailscale-Container (`smart-regal-tailscale`). Er stellt die App unter
+`https://regal.<dein-tailnet>.ts.net` bereit, mit echtem Zertifikat. Erreichbar nur für Geräte in deinem Tailnet, also auch von unterwegs, aber nicht öffentlich.
+Damit läuft die App am Handy ohne Adresszeile, und das Mikrofon geht ohne Chrome-Freigabe.
+
+Einmalig einrichten:
+
+1. Kostenloses Konto auf tailscale.com anlegen (Personal-Tarif).
+2. In der Admin-Konsole unter **DNS**: MagicDNS an und **HTTPS Certificates** aktivieren.
+3. Stack in Portainer neu deployen. Dann **Containers → smart-regal-tailscale → Logs**: dort steht ein Link `https://login.tailscale.com/a/…` – öffnen und bestätigen.
+   (Alternativ: in der Admin-Konsole einen Auth-Key erzeugen und im Stack als Umgebungsvariable `TS_AUTHKEY` eintragen.)
+4. In der Admin-Konsole bei der Maschine `regal` → **Disable key expiry**, sonst muss man sich nach 180 Tagen neu anmelden.
+5. Tailscale-App aufs Handy, mit demselben Konto anmelden.
+6. Am Handy `https://regal.<dein-tailnet>.ts.net` öffnen. Der erste Aufruf dauert ein paar Sekunden (Zertifikat wird geholt).
+
+Die alte Adresse `http://<IP-vom-Pi>:5050` funktioniert weiter (z. B. für Home Assistant).
+Die Anmeldung liegt im Volume `tailscale-state` und überlebt Updates.
+
 ## Als App aufs Handy
 
-Chrome installiert Web-Apps nur über HTTPS oder von Adressen, die man selbst freigegeben hat. Ohne HTTPS geht es so:
+Mit Tailscale: `https://regal.<dein-tailnet>.ts.net` öffnen → Einstellungen → „Auf dem Handy installieren“. Eine früher über `http://` installierte App vorher deinstallieren.
+
+Ohne HTTPS geht es nur über eine Chrome-Freigabe:
 
 1. In Chrome `chrome://flags/#unsafely-treat-insecure-origin-as-secure` öffnen (dieselbe Freigabe wie fürs Mikrofon).
 2. Adresse eintragen, z. B. `http://192.168.178.98:5050`, auf „Enabled“ stellen, Chrome neu starten.
 3. Regal öffnen → Einstellungen → „Auf dem Handy installieren“ (oder Chrome-Menü ⋮ → „Zum Startbildschirm hinzufügen“).
 
-Zeigt die App trotzdem eine Adresszeile, hilft nur echtes HTTPS, z. B. über Tailscale.
+Dann zeigt Chrome aber trotzdem oft die Adresszeile mit „Nicht sicher“.
 
 ## Befehle über Home Assistant
 
