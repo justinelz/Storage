@@ -367,6 +367,22 @@ class Wled:
                 self._state(body)
         self.wake.set()
 
+    def switch(self, on):
+        """An/Aus von außen (Home Assistant, Wandschalter). Leuchtet gerade ein Fach, gilt das für danach:
+        sonst würde ein „an“ während der Suche verloren gehen und das Regal danach wieder ausgehen."""
+        with self.lock:
+            if self.active and self.snapshot is not None:
+                self._remember({**self.snapshot, "on": bool(on)})
+                if not on:
+                    self.restore()                  # Aus beendet die Suche sofort
+            elif on:
+                self._state({"on": True})
+            else:
+                st = self._state()
+                self._state({"on": False, "tt": 0, "seg": [{"id": x["id"], "stop": 0} for x in st.get("seg", []) if own(x)]})
+                self.drawn = None
+        self.wake.set()
+
     # ---------- Uhr ----------
     def _clock_now(self, s):
         """Was Uhr oder Timer jetzt zeigen sollen, oder None."""

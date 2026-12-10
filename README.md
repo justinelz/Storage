@@ -84,7 +84,7 @@ Zeigt die App trotzdem eine Adresszeile, hilft nur echtes HTTPS, z. B. über Tai
 
 ## Befehle über Home Assistant
 
-`rest_command.regal_suche` versteht als `text` auch: `/timer 10`, `/timer aus`, `/sonnenaufgang 20` (Minuten), `/sonnenaufgang aus`.
+`rest_command.regal_suche` versteht als `text` auch: `/timer 10`, `/timer aus`, `/sonnenaufgang 20` (Minuten), `/sonnenaufgang aus`, `/an`, `/aus` (Regal an/aus; während eine Suche leuchtet, gilt es für danach).
 
 `rest_command.regal_suche` mit `text: "/meldung waschmaschine"` zeigt 20 Sekunden lang eine Waschmaschine, danach kommt der Zustand von vorher zurück.
 Ohne Home Assistant: `POST /api/alert` mit `{"name": "waschmaschine"}`.

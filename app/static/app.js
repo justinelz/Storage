@@ -535,9 +535,9 @@ function remember() {
 }
 
 // Beim Einsortieren leuchtet das Fach, bis etwas anderes dran ist. Der Server bekommt jede Minute ein Lebenszeichen;
-// bleibt es aus (Handy weg oder gesperrt), geht das Regal nach 10 Minuten von selbst zurück.
+// bleibt es aus (Handy weg oder gesperrt), geht das Regal nach 3 Minuten von selbst zurück (Deko und Uhr).
 let addLit = null;
-const ADD_SECONDS = 600;
+const ADD_SECONDS = 180;
 function addLight(cells, delay) { addLit = cells; locate(cells, delay, { seconds: ADD_SECONDS }); }
 async function addHold() {
   if (view !== 'add' || !addLit || document.hidden) return;
