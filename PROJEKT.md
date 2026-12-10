@@ -1,6 +1,8 @@
 # Projektstand – Übergabe für neue Chats
 
-Zum Weiterarbeiten in einem neuen Chat: dieses Repo anhängen und auf diese Datei verweisen.
+Zum Weiterarbeiten in einem neuen Chat oder Projekt: GitHub-Repo `justinelz/Storage` anhängen und auf diese Datei verweisen.
+
+**Stand:** Version 1.7.1 (Dez. 2026), läuft auf dem Pi. Push auf `main` reicht, Portainer holt und baut neu (dauert ein paar Minuten).
 
 ## Hardware & Umgebung
 - 8 Parkside-Kleinteilemagazine (je 33 Fächer: 4×8 klein + 1 großes unten), 4 nebeneinander × 2 übereinander
@@ -40,8 +42,31 @@ Zum Weiterarbeiten in einem neuen Chat: dieses Repo anhängen und auf diese Date
   - [ ] Timer an Home Assistant koppeln (Befehl gibt es: `/timer 10`, fehlt noch: Sprachbefehl, Durchsage am Ende)
   - [ ] Sonnenaufgang: Automation „Regal: Sonnenaufgang vor dem Wecker“ ist angelegt, aber aus – Justin schaltet sie ein
   - [ ] Musik-Visualizer: braucht einen Audioeingang (z. B. I2S-Mikrofon am ESP), WLED bringt die Effekte mit
+- [x] **1.7.1:** Im Teilefenster (Regal → Fach antippen) ist das Mini-Magazin antippbar → springt zum Teil im Nachbarfach
 - [x] **1.7.0 – Einsortieren in Serie, PWA:** gepinnte Felder (`localStorage`, `LOOSE` = was standardmäßig geleert wird), Fach leuchtet dauerhaft (`/api/leds/hold` jede Minute, sonst nach 10 min zurück), schwebende Leiste, `manifest.webmanifest` + `sw.js` (immer zuerst vom Server)
 - [ ] **Später / vielleicht:** Etikett-/Barcode-Scan (LCSC/Mouser/Digikey) – von Justin verschoben, erstmal nicht nötig
+
+## Home Assistant (privat, Tools „HA_Admin“)
+- WLED-Licht: `light.schlafzimmeresp` („WLED Kleinteilelager“, Bereich Schlafzimmer). Wann es an/aus ist, regelt HA (Skripte „Schlafzimmer Licht an/aus/gemütlich“).
+- `rest_command.regal_suche` (in configuration.yaml) schickt `{text}` an `/api/voice/search` – darüber laufen Suche und alle `/befehle`.
+- Automationen: „Regal: Teil suchen (Sprache)“ (Assist), „Regal: Waschmaschine fertig“ (`binary_sensor.waschmaschine_lauft` 2 min aus → `/meldung waschmaschine`, nur 7–22 Uhr und zu Hause), „Regal: Sonnenaufgang vor dem Wecker“ (`sensor.justin_s25_next_alarm` −20 min → `/sonnenaufgang 20`, **aus**).
+- Skripte: `script.regal_suchen` (für LLM/Assist), `script.regal_test_arduino` (Test, kann weg).
+- Anwesenheit: `person.justin` = home ODER `sensor.justin_s25_wi_fi_connection` = „Justin“.
+- Die alte Automation „Wake-up light alarm with sunrise effect“ hängt an `sensor.s25ultra_next_alarm`, der keinen Wert liefert.
+
+## Testen (ohne echtes Regal)
+- WLED-Attrappe, die sich wie WLED 16 verhält (Segmente, `i`, `frz`, `pd`, Presets), auf Port 8099; Server mit `DATA_DIR=… PORT=5055` starten, `wled_ip` auf `127.0.0.1:8099`.
+- Oberfläche mit Playwright im Handy-Format (390 px) prüfen; Spracherkennung und Vorlesen dabei per Skript nachbilden.
+- Danach am echten Regal kurz über HA prüfen (`rest_command.regal_suche` mit z. B. `/meldung ok`), Zustand vorher/nachher über `light.schlafzimmeresp` vergleichen.
+
+## Offen / Ideen
+- Uhr-Variante am echten Regal aussuchen (Empfehlung: Groß + „Voll + dunkler Rand“)
+- Snake-Reaktionszeit am echten Regal prüfen; falls zäh: Bilder per UDP (DDP/DNRGB) statt JSON schicken
+- Timer mit HA koppeln (Sprachbefehl + Durchsage), Sonnenaufgang-Automation einschalten
+- Musik-Visualizer: I2S-Mikrofon (z. B. INMP441) an den WLED-ESP
+- Tailscale + HTTPS (Mikrofon, PWA ohne Chrome-Flag, Zugriff von unterwegs)
+- Assist-Satellit (ESP32-S3) für Sprache am Regal
+- PWA bisher nur getestet: installierbar laut Chrome (Testumgebung), noch nicht auf Justins Handy
 
 ## Wichtige Hinweise
 - Mikrofon/Kamera im Browser brauchen HTTPS → Tailscale `serve` oder Chrome-Flag
