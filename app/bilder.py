@@ -201,13 +201,13 @@ def text_columns(text):
 
 
 def ticker(text, color="FFFFFF"):
-    """Lauftext von rechts nach links, einmal in der oberen Hälfte (Reihen 1–7) → Bildfolge."""
+    """Lauftext von rechts nach links, mittig und doppelt hoch (Reihen 2–15) → Bildfolge."""
     cols = [set()] * COLS + text_columns(text) + [set()] * 2
     frames = []
     for start in range(len(cols) - COLS + 1):
         pic = {(r, c): DARK for r in range(ROWS) for c in range(COLS)}
         for c in range(COLS):
             for r in cols[start + c]:
-                pic[r + 1, c] = color
+                pic[2 + 2 * r, c] = pic[3 + 2 * r, c] = color
         frames.append(pic)
     return frames
