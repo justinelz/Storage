@@ -27,7 +27,7 @@ IMAGES = os.path.join(DATA, "images")
 DB_PATH = os.path.join(DATA, "regal.db")
 os.makedirs(IMAGES, exist_ok=True)
 
-VERSION = "1.7.1"
+VERSION = "1.7.3"
 
 DEFAULT_SETTINGS = {
     "wled_ip": "",
@@ -346,10 +346,16 @@ def alert_response(name):
 
 
 def command(name, arg=""):
-    """/meldung waschmaschine · /timer 10 · /timer aus · /sonnenaufgang 20 (Minuten)"""
+    """/meldung waschmaschine · /timer 10 · /timer aus · /sonnenaufgang 20 (Minuten) · /an · /aus"""
     name, arg = name.lower(), arg.strip().lower()
     if name == "meldung":
         return alert_response(arg)
+    if name in ("an", "aus"):
+        try:
+            wled.switch(name == "an")
+        except Exception as e:
+            return jsonify({"error": f"WLED nicht erreichbar: {e}", "speech": "Das Licht am Regal antwortet gerade nicht."}), 502
+        return jsonify({"ok": True, "speech": "", **wled.status()})
     if name not in ("timer", "sonnenaufgang"):
         return jsonify({"error": "Befehl unbekannt", "speech": "Diesen Befehl kenne ich nicht."}), 404
     try:
