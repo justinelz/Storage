@@ -27,7 +27,7 @@ IMAGES = os.path.join(DATA, "images")
 DB_PATH = os.path.join(DATA, "regal.db")
 os.makedirs(IMAGES, exist_ok=True)
 
-VERSION = "1.7.3"
+VERSION = "1.7.4"
 
 DEFAULT_SETTINGS = {
     "wled_ip": "",
@@ -407,6 +407,47 @@ def api_game():
     except Exception as e:
         return jsonify({"error": f"WLED nicht erreichbar: {e}"}), 502
     return jsonify({"gen": gen}) if gen is not None else (jsonify({"error": "Unterbrochen"}), 409)
+
+
+# ---------------------------------------------------------------- Rekorde der Spiele
+# Liegen auf dem Server (/data), damit sie auf jedem Handy/Tablet gleich sind und ein Browser-Reset sie nicht löscht.
+SCORES_PATH = os.path.join(DATA, "highscores.json")
+GAMES = ("snake", "tetris")
+_scores_lock = threading.Lock()
+
+
+def load_scores():
+    try:
+        with open(SCORES_PATH) as f:
+            d = json.load(f)
+        return {k: v for k, v in d.items() if k in GAMES and isinstance(v, dict)}
+    except Exception:
+        return {}
+
+
+@app.route("/api/highscores", methods=["GET", "POST"])
+def api_highscores():
+    """GET → {snake:{score,date}, …}. POST {game, score} → merkt den Wert nur, wenn er höher ist; {scores, record}."""
+    if request.method == "GET":
+        return jsonify({"scores": load_scores()})
+    b = request.get_json(force=True) or {}
+    game = str(b.get("game") or "")
+    try:
+        score = int(b.get("score"))
+    except Exception:
+        score = -1
+    if game not in GAMES or not 0 <= score < 10_000_000:
+        return jsonify({"error": "Ungültiger Rekord"}), 400
+    with _scores_lock:
+        d = load_scores()
+        record = score > 0 and score > int((d.get(game) or {}).get("score") or 0)
+        if record:
+            d[game] = {"score": score, "date": time.strftime("%Y-%m-%d")}
+            tmp = SCORES_PATH + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(d, f)
+            os.replace(tmp, SCORES_PATH)
+    return jsonify({"scores": d, "record": record})
 
 
 @app.route("/api/alert", methods=["POST"])

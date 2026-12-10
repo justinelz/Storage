@@ -4,7 +4,30 @@
 const GW = 16, GH = 18, OFF = '000000';
 let game = null, gameGen = null, gameDirty = false, gameSending = false, gameLast = 0, gameTick = null, gameCtx = null;
 
-const best = (id, v) => { try { const k = 'regal-best-' + id, o = +localStorage.getItem(k) || 0; if (v > o) localStorage.setItem(k, v); return Math.max(o, v || 0); } catch { return v || 0; } };
+// Rekorde liegen auf dem Server (/data/highscores.json), damit sie auf jedem Gerät gleich sind.
+// localStorage ist nur der Zwischenspeicher, falls der Pi gerade nicht antwortet.
+const HS = {};   // id → {score, date}
+const lsBest = id => { try { return +localStorage.getItem('regal-best-' + id) || 0; } catch { return 0; } };
+const best = id => Math.max((HS[id] || {}).score || 0, lsBest(id));
+const bestTxt = id => { const b = best(id), d = (HS[id] || {}).score === b && HS[id].date; return b + (d ? ` · ${+d.slice(8)}. ${+d.slice(5, 7)}.` : ''); };
+function mergeScores(sc) { Object.entries(sc || {}).forEach(([id, v]) => { if (v && v.score >= ((HS[id] || {}).score || 0)) HS[id] = v; try { if (v.score > lsBest(id)) localStorage.setItem('regal-best-' + id, v.score); } catch {} }); }
+const postScore = (id, score) => fetch('/api/highscores', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ game: id, score }) }).then(r => r.json());
+async function loadScores() {
+  try {
+    mergeScores((await api('/api/highscores')).scores);
+    for (const id of ['snake', 'tetris']) if (lsBest(id) > ((HS[id] || {}).score || 0)) mergeScores((await postScore(id, lsBest(id))).scores);   // alte Rekorde aus dem Browser übernehmen
+  } catch {}
+  if (view === 'game' && !game) drawGameUi();
+}
+// Punkte sichern – beim Verlieren, aber auch beim Abbrechen, Pausieren und Schließen. Gibt zurück, ob es ein Rekord ist.
+function saveScore(g) {
+  if (!g || !g.score || g.score <= (g.saved || 0)) return !!g?.record;
+  g.saved = g.score;
+  const rec = g.score > best(g.id);
+  if (rec) { HS[g.id] = { score: g.score, date: new Date().toISOString().slice(0, 10) }; try { localStorage.setItem('regal-best-' + g.id, g.score); } catch {} }
+  postScore(g.id, g.score).then(j => mergeScores(j.scores)).catch(() => {});
+  return rec;
+}
 const blank = () => Array(GW * GH).fill(OFF);
 const rnd = n => Math.floor(Math.random() * n);
 
@@ -75,14 +98,14 @@ function Tetris() {
 const buzz = x => navigator.vibrate && navigator.vibrate(x);
 $('#b-games').onclick = () => show('game');
 $('#b-gamex').onclick = () => show('deko');
-function renderGame() { stopGame(); drawGameUi(); }
+function renderGame() { stopGame(); drawGameUi(); loadScores(); }
 function stopGame() {
-  clearTimeout(gameTick); gameTick = null; keepAwake(false);
+  clearTimeout(gameTick); gameTick = null; keepAwake(false); saveScore(game);
   if (gameGen !== null) ledsOff();
   game = null; gameGen = null; gameDirty = false;
 }
 function startGame(make) {
-  clearTimeout(gameTick);
+  clearTimeout(gameTick); saveScore(game);
   game = make(); game.paused = false; gameGen = null;
   keepAwake(true); drawGameUi(); pushFrame(true); gameLoop();
 }
@@ -92,7 +115,7 @@ function gameLoop() {
   gameTick = setTimeout(() => { game.step(); afterMove(); gameLoop(); }, game.delay());
 }
 function afterMove() {
-  if (game.over) { clearTimeout(gameTick); game.record = game.score > best(game.id, 0); best(game.id, game.score); buzz([100, 60, 200]); drawGameUi(); }
+  if (game.over) { clearTimeout(gameTick); game.record = saveScore(game) || game.record; buzz([100, 60, 200]); drawGameUi(); }
   pushFrame(true);
 }
 function gameKey(k) {
@@ -100,7 +123,7 @@ function gameKey(k) {
   if (game.paused) return pauseGame();
   const r = game.key(k); afterMove(); if (r === 'restart') gameLoop();
 }
-function pauseGame(msg) { if (!game || game.over) return; game.paused = !game.paused; game.msg = msg || ''; drawGameUi(); pushFrame(true); gameLoop(); }
+function pauseGame(msg) { if (!game || game.over) return; game.paused = !game.paused; if (game.paused) game.record = saveScore(game) || game.record; game.msg = msg || ''; drawGameUi(); pushFrame(true); gameLoop(); }
 
 // Immer nur ein Bild unterwegs. Kommt das WLAN nicht hinterher, wird gleich das neueste geschickt.
 async function pushFrame(changed) {
@@ -123,6 +146,7 @@ async function pushFrame(changed) {
 }
 setInterval(() => { if (game && gameGen !== null && !document.hidden && Date.now() - gameLast > 3500) pushFrame(true); }, 1000);   // Regal wachhalten
 document.addEventListener('visibilitychange', () => { if (document.hidden && game && !game.paused) pauseGame(); });
+window.addEventListener('pagehide', () => saveScore(game));
 
 function paintBoard(px) {
   const cv = $('#gameboard'); if (!cv) return;
@@ -135,7 +159,7 @@ function drawGameUi() {
   const box = $('#gamebox'); box.innerHTML = ''; gameCtx = null;
   if (!game) {
     box.append(el('p', { className: 'mut', style: 'margin-top:0' }, 'Gespielt wird auf dem Regal, gesteuert mit dem Handy: Knöpfe oder Wischen.'));
-    [[Snake, '🐍 Snake', 'snake'], [Tetris, '🧱 Tetris', 'tetris']].forEach(([make, l, id]) => { const b = el('button', { className: 'btn acc big' }, `${l}<br><span style="font-weight:400;font-size:14px">Rekord: ${best(id, 0)}</span>`); b.onclick = () => startGame(make); box.append(b); });
+    [[Snake, '🐍 Snake', 'snake'], [Tetris, '🧱 Tetris', 'tetris']].forEach(([make, l, id]) => { const b = el('button', { className: 'btn acc big' }, `${l}<br><span style="font-weight:400;font-size:14px">Rekord: ${bestTxt(id)}</span>`); b.onclick = () => startGame(make); box.append(b); });
     return;
   }
   const head = el('div', { className: 'sheethead' }, `<b>${game.name}</b>`);
@@ -143,7 +167,7 @@ function drawGameUi() {
   const cv = el('canvas', { id: 'gameboard', width: GW * 25, height: GH * 20 });
   box.append(head, cv);
   if (game.over || game.paused) {
-    box.append(el('p', { className: 'center', style: 'margin:10px 0' }, game.over ? `<b>Vorbei!</b> ${game.score} Punkte${game.record ? ' – neuer Rekord 🎉' : ` · Rekord ${best(game.id, 0)}`}` : `<b>Pause</b>${game.msg ? '<br><span class="mut">' + esc(game.msg) + '</span>' : ''}`));
+    box.append(el('p', { className: 'center', style: 'margin:10px 0' }, game.over ? `<b>Vorbei!</b> ${game.score} Punkte${game.record ? ' – neuer Rekord 🎉' : ` · Rekord ${bestTxt(game.id)}`}` : `<b>Pause</b>${game.msg ? '<br><span class="mut">' + esc(game.msg) + '</span>' : ''}`));
     const g = el('div', { className: 'grid2' }), a = el('button', { className: 'btn acc' }, game.over ? 'Nochmal' : 'Weiter'), b = el('button', { className: 'btn' }, 'Anderes Spiel');
     const make = game.id === 'snake' ? Snake : Tetris;
     a.onclick = () => game.over ? startGame(make) : pauseGame(); b.onclick = renderGame;
