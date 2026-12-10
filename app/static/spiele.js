@@ -172,3 +172,14 @@ document.addEventListener('keydown', e => {
   const k = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', ' ': 'drop', p: 'pause' }[e.key];
   if (!k) return; e.preventDefault(); if (k === 'pause') pauseGame(); else gameKey(k);
 });
+
+// Pause und Spielende geben das Regal frei, damit Deko und Uhr zurückkommen (bisher hielt der „Vorbei!“-Bildschirm
+// das Regal endlos im Spielmodus). Endbild bleibt 3 s stehen, eine Pause 5 s. Beim Weiterspielen startet ein neues Bild.
+setInterval(() => {
+  if (!game) return;
+  if (!game.over && !game.paused) { game.idleSince = null; return; }
+  game.idleSince = game.idleSince || Date.now();
+  if (gameGen === null || gameSending || Date.now() - game.idleSince < (game.over ? 3000 : 5000)) return;
+  if (game.over) keepAwake(false);
+  ledsOff(); gameGen = null;
+}, 1000);
