@@ -156,3 +156,7 @@ body.hasbar .toast{bottom:calc(150px + env(safe-area-inset-bottom))}
 body.kbd nav.bottom{display:none}body.kbd .addbar{bottom:8px}
 .addbar.dup{background:#2a1214;border-color:var(--bad)}.addbar.dup #barname{color:#ff9a9d}
 .detailmx .mx i{cursor:pointer}
+.gpad.pong{grid-template-areas:"left pause right"}
+.gpad.pong .g-pause{grid-area:pause}
+.pongstrip{position:relative;height:130px;margin-top:6px;border-radius:16px;background:var(--card2);border:1px solid var(--line);touch-action:none;user-select:none;-webkit-user-select:none}
+#guestknob{position:absolute;top:50%;width:25%;height:22px;margin-top:-11px;border-radius:11px;background:#FF3000;pointer-events:none;transition:left .05s}
