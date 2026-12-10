@@ -94,13 +94,16 @@ function gameLoop() {
 function afterMove() {
   if (game.over) { clearTimeout(gameTick); game.record = game.score > best(game.id, 0); best(game.id, game.score); buzz([100, 60, 200]); drawGameUi(); }
   pushFrame(true);
+  if (game.over) { const g = game; setTimeout(() => { if (game === g) releaseShelf(); }, 3000); }   // Endbild kurz zeigen, dann zurück zu Deko und Uhr
 }
+// Regal freigeben (Deko + Uhr), das Spielfenster bleibt offen. Beim Weiterspielen startet ein neues Bild.
+function releaseShelf() { keepAwake(false); if (gameGen !== null) ledsOff(); gameGen = null; }
 function gameKey(k) {
   if (!game || game.over) return;
   if (game.paused) return pauseGame();
   const r = game.key(k); afterMove(); if (r === 'restart') gameLoop();
 }
-function pauseGame(msg) { if (!game || game.over) return; game.paused = !game.paused; game.msg = msg || ''; drawGameUi(); pushFrame(true); gameLoop(); }
+function pauseGame(msg) { if (!game || game.over) return; game.paused = !game.paused; game.msg = msg || ''; if (!game.paused) { gameGen = null; keepAwake(true); } drawGameUi(); pushFrame(true); gameLoop(); }
 
 // Immer nur ein Bild unterwegs. Kommt das WLAN nicht hinterher, wird gleich das neueste geschickt.
 async function pushFrame(changed) {
@@ -121,7 +124,7 @@ async function pushFrame(changed) {
   }
   gameSending = false;
 }
-setInterval(() => { if (game && gameGen !== null && !document.hidden && Date.now() - gameLast > 3500) pushFrame(true); }, 1000);   // Regal wachhalten
+setInterval(() => { if (game && !game.over && !game.paused && gameGen !== null && !document.hidden && Date.now() - gameLast > 3500) pushFrame(true); }, 1000);   // Regal wachhalten, nur solange gespielt wird (Pause/Ende: nach 10 s zurück zu Deko und Uhr)
 document.addEventListener('visibilitychange', () => { if (document.hidden && game && !game.paused) pauseGame(); });
 
 function paintBoard(px) {
