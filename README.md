@@ -44,7 +44,7 @@ Spotlight kann parallel weiterlaufen (Port 5000). Die Daten des Smart-Regals lie
 
 ## Sprache (Suche und Inventur)
 
-Das Mikrofon im Browser funktioniert nur über HTTPS. Am einfachsten über Tailscale (siehe „HTTPS über Tailscale“).
+Das Mikrofon im Browser funktioniert nur über HTTPS. Am einfachsten über Tailscale (siehe „HTTPS über Tailscale Funnel“).
 Ohne Tailscale geht es nur mit einer Chrome-Freigabe am Handy:
 `chrome://flags/#unsafely-treat-insecure-origin-as-secure` → `http://<IP-vom-Pi>:5050` eintragen → Neustart.
 
@@ -72,28 +72,28 @@ rest_command:
 
 2. Automation mit Satz-Auslöser (z. B. `wo (ist|sind|liegt|liegen) [denn] {teil}`), die `rest_command.regal_suche` mit `text: "{{ trigger.sentence }}"` (ganzer Satz, damit „4,7“ heil bleibt) aufruft und `speech` aus der Antwort als Gesprächsantwort setzt.
 
-## HTTPS über Tailscale (kostenlos)
+## HTTPS über Tailscale Funnel (kostenlos)
 
-Der Stack startet neben dem Regal einen Tailscale-Container (`smart-regal-tailscale`). Er stellt die App unter
-`https://regal.<dein-tailnet>.ts.net` bereit, mit echtem Zertifikat. Erreichbar nur für Geräte in deinem Tailnet, also auch von unterwegs, aber nicht öffentlich.
-Damit läuft die App am Handy ohne Adresszeile, und das Mikrofon geht ohne Chrome-Freigabe.
+Der Stack startet neben dem Regal einen Tailscale-Container (`smart-regal-tailscale`). Er stellt die App per Funnel unter
+`https://regal.<dein-tailnet>.ts.net` bereit, mit echtem Zertifikat und ohne VPN am Handy, also auch von unterwegs.
+Weil die Adresse damit aus dem Internet erreichbar ist, fragt die App dort nach einem Passwort (einmal pro Gerät, bleibt ein Jahr gemerkt).
+Im Heimnetz (`http://<IP-vom-Pi>:5050`, Home Assistant) bleibt alles ohne Passwort.
 
 Einmalig einrichten:
 
-1. Kostenloses Konto auf tailscale.com anlegen (Personal-Tarif).
-2. In der Admin-Konsole unter **DNS**: MagicDNS an und **HTTPS Certificates** aktivieren.
-3. Stack in Portainer neu deployen. Dann **Containers → smart-regal-tailscale → Logs**: dort steht ein Link `https://login.tailscale.com/a/…` – öffnen und bestätigen.
-   (Alternativ: in der Admin-Konsole einen Auth-Key erzeugen und im Stack als Umgebungsvariable `TS_AUTHKEY` eintragen.)
-4. In der Admin-Konsole bei der Maschine `regal` → **Disable key expiry**, sonst muss man sich nach 180 Tagen neu anmelden.
-5. Tailscale-App aufs Handy, mit demselben Konto anmelden.
-6. Am Handy `https://regal.<dein-tailnet>.ts.net` öffnen. Der erste Aufruf dauert ein paar Sekunden (Zertifikat wird geholt).
+1. Kostenloses Konto auf tailscale.com (Personal-Tarif). In der Admin-Konsole unter **DNS**: MagicDNS und **HTTPS Certificates** an.
+2. Funnel muss erlaubt sein: **Access controls** → `nodeAttrs` mit `"attr": ["funnel"]` für `autogroup:member` (bei neuen Konten schon drin).
+3. In Portainer beim Stack unter **Environment variables**: `REGAL_PASSWORT` (dein Passwort) und optional `TS_AUTHKEY` (Auth-Key aus der Admin-Konsole). Ohne `REGAL_PASSWORT` ist der Zugang von außen gesperrt.
+4. Stack neu deployen. Ohne `TS_AUTHKEY`: **Containers → smart-regal-tailscale → Logs** → Link `https://login.tailscale.com/a/…` öffnen.
+5. Admin-Konsole → **Machines** → `regal` → **Disable key expiry**. Dort steht auch die genaue Adresse („Full domain“).
+6. Am Handy die Adresse mit `https://` öffnen, Passwort eingeben, App installieren. Der erste Aufruf dauert etwas (Zertifikat).
 
-Die alte Adresse `http://<IP-vom-Pi>:5050` funktioniert weiter (z. B. für Home Assistant).
-Die Anmeldung liegt im Volume `tailscale-state` und überlebt Updates.
+Passwort ändern = in Portainer neu setzen und neu deployen, dann sind alle Geräte abgemeldet.
+Die Anmeldung bei Tailscale liegt im Volume `tailscale-state` und überlebt Updates.
 
 ## Als App aufs Handy
 
-Mit Tailscale: `https://regal.<dein-tailnet>.ts.net` öffnen → Einstellungen → „Auf dem Handy installieren“. Eine früher über `http://` installierte App vorher deinstallieren.
+Mit Funnel: `https://regal.<dein-tailnet>.ts.net` öffnen → Passwort → Einstellungen → „Auf dem Handy installieren“. Eine früher über `http://` installierte App vorher deinstallieren.
 
 Ohne HTTPS geht es nur über eine Chrome-Freigabe:
 

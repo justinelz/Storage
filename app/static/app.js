@@ -20,6 +20,7 @@ function toast(msg, err) {
 async function api(url, method = 'GET', body) {
   const r = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && j.login) { location.reload(); throw new Error(j.error); }
   if (!r.ok) throw new Error(j.error || `Fehler ${r.status}`);
   return j;
 }
