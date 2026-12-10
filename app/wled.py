@@ -24,6 +24,7 @@ import bilder
 
 TIMEOUT = 3
 CLOCK, DIM = "regal-uhr", "regal-dimmer"
+SETTLE = 0.25                               # WLED braucht ein Bild, bis ein Segment-Reset durch ist
 TZ = ZoneInfo(os.environ.get("TZ") or "Europe/Berlin")
 
 
@@ -122,8 +123,8 @@ class Wled:
                 self.gen += 1
             if holdable:
                 self.hold_gen = self.gen
-            others = []
-            if not self.active:
+            others, first = [], not self.active
+            if first:
                 snap = self._state()
                 others = [x["id"] for x in snap.get("seg", []) if x.get("id")]
                 snap["seg"] = [x for x in snap.get("seg", []) if not own(x)]
@@ -131,12 +132,18 @@ class Wled:
                 self.active, self.drawn = True, None
             # Erst alle LEDs auf Hintergrund (sonst bleiben vorher gesetzte Fächer an), dann die gewünschten
             ind = ([0, int(total), bg] if total else []) + runs(pixels)
-            seg = {"id": 0, "on": True, "bri": 255, "fx": 0, "bm": 0, "col": [hex_rgb(bg), [0, 0, 0], [0, 0, 0]], "i": ind}
-            payload = {"on": True, "tt": 0, "seg": [seg] + [{"id": i, "stop": 0} for i in others]}
+            seg = {"id": 0, "on": True, "bri": 255, "fx": 0, "bm": 0, "col": [hex_rgb(bg), [0, 0, 0], [0, 0, 0]]}
+            payload = {"on": True, "tt": 0, "seg": [{**seg, "i": ind}] + [{"id": i, "stop": 0} for i in others]}
             if bri or s.get("locate_brightness"):
                 payload["bri"] = int(bri or s["locate_brightness"])
             self._stop_timer()
             try:
+                if first:
+                    # Effektwechsel (Deko → Solid) setzt das Segment in WLED zurück, und zwar erst beim nächsten Bild.
+                    # Kämen die Einzel-LEDs im selben Befehl, würden sie oft gleich wieder schwarz: Regal dunkel, kein Fach.
+                    self._state({**payload, "seg": [{**seg, "frz": False}] + payload["seg"][1:]})
+                    time.sleep(SETTLE)
+                    payload["seg"] = payload["seg"][:1]
                 self._state(payload)
             finally:
                 # Auch nach einem Fehler: WLED kann den Befehl trotzdem bekommen haben
@@ -454,6 +461,11 @@ class Wled:
             body = {"seg": new}
             if int(st.get("ps", -1)) > 0:
                 body["pd"] = st["ps"]
+            if not mine:
+                # Neue Segmente werden in WLED erst beim nächsten Bild geleert – erst anlegen, dann bemalen,
+                # sonst bleibt die Uhr bis zur nächsten Minute unsichtbar.
+                self._state({**body, "seg": [{k: v for k, v in x.items() if k != "i"} for x in new]})
+                time.sleep(SETTLE)
             self._state(body)
             self.drawn = want
 
