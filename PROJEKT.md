@@ -54,6 +54,19 @@ Zum Weiterarbeiten in einem neuen Chat oder Projekt: GitHub-Repo `justinelz/Stor
 - Anwesenheit: `person.justin` = home ODER `sensor.justin_s25_wi_fi_connection` = „Justin“.
 - Die alte Automation „Wake-up light alarm with sunrise effect“ hängt an `sensor.s25ultra_next_alarm`, der keinen Wert liefert.
 
+## Sprache – was schon geklärt ist (aus dem Phase-2-Chat)
+- **Google Assistant:** reicht keine freien Sätze an eigene Dienste weiter (Schnittstelle 2023 abgeschaltet) und verschwindet am 2. 8. 2027 von Lautsprechern/Displays (Ersatz: Gemini). Nur Trick möglich: HA-Skripte mit Teilenamen für Google freigeben („Hey Google, aktiviere Arduino suchen“) – Test `script.regal_test_arduino`. Ergebnis unbekannt; kein echtes Gespräch.
+- **Gemini:** eigene Dienste nur in den USA und auf Englisch → fällt vorerst raus.
+- **Claude-Sprachmodus am Handy (bevorzugt):** Home Assistant ist per MCP mit Claude verbunden; `script.regal_suchen` ist für Assist/MCP freigegeben (Feld `teil`). Damit wären Suche und Inventur als echtes Gespräch möglich. Voraussetzung: Connector „HA“ in Claude neu verbinden, Voice-Sprache auf Deutsch. Ob es im Sprachmodus ankommt, war noch nicht bestätigt. Grenzen: kein Weckwort, abwechselndes Sprechen, zählt aufs Nutzungslimit.
+- **Assist (HA) am Wandtablet:** Erkennung gut, aber Ton kommt 8–13 s verzögert an → Tablet nur als Anzeige.
+- **Hardware-Optionen:** HA Voice Preview Edition ca. 59 € (für freihändige Inventur), ESP32-S3-Eigenbau; Home-Mini-Tauschplatine ca. 85 $ + Versand (teurer); Nest Hub flashen nicht sinnvoll.
+- **Nebenbefund:** Google sieht 189 Entitäten aus HA, darunter viele „Internetzugang“-Schalter und einen „Türöffner“ → Freigabeliste für Google ausmisten (noch offen).
+
+## Updates & Portainer
+- Stack `smart-regal`, Repository `https://github.com/justinelz/Storage`, Compose `docker-compose.yml`, GitOps-Polling (Ziel 5 min).
+- Manuell: Stacks → smart-regal → **Pull and redeploy**, „Re-pull image“ **aus** (es wird lokal gebaut). Version steht unten in den Einstellungen.
+- Spotlight Storage läuft noch parallel (Port 5000); Daten wurden per Import übernommen. API-Wissen dazu: `/api/items`, `/api/esp/`, `/upload`, `/proxy-image`.
+
 ## Testen (ohne echtes Regal)
 - WLED-Attrappe, die sich wie WLED 16 verhält (Segmente, `i`, `frz`, `pd`, Presets), auf Port 8099; Server mit `DATA_DIR=… PORT=5055` starten, `wled_ip` auf `127.0.0.1:8099`.
 - Oberfläche mit Playwright im Handy-Format (390 px) prüfen; Spracherkennung und Vorlesen dabei per Skript nachbilden.
