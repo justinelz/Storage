@@ -456,7 +456,7 @@ _pong_lock = threading.Lock()
 def pong_state():
     with _pong_lock:
         now = time.monotonic()
-        if PONG["open"] and now - PONG["host"] > 12:          # erstes Handy ist weg
+        if PONG["open"] and now - PONG["host"] > 60:          # erstes Handy ist weg (Pause gibt das Regal frei, deshalb großzügig)
             PONG["open"] = False
         return {"open": PONG["open"], "joined": PONG["open"] and now - PONG["guest"] < 15, "pos": PONG["pos"],
                 "score": PONG["score"], "over": PONG["over"], "paused": PONG["paused"], "win": PONG["win"]}
