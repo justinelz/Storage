@@ -499,7 +499,7 @@ async function doSwap(a, b, undo = false) {
     // Sofort lokal nachziehen, damit die Anzeige auch ohne Neuladen stimmt
     const same = (u, v) => u[0] === v[0] && u[1] === v[1];
     P.forEach(p => p.cells = (p.cells || []).map(c => same(c, pa) ? pb : same(c, pb) ? pa : c));
-    buildModel(); anchor = {};
+    buildModel(); anchor = mem.anchor = {}; remember();
   }
   await load().catch(() => { });
   ordBusy = false;
@@ -524,6 +524,7 @@ const LOOSE = { schraube: ['len'], stecker: ['pol'], diode: ['typ', 'wert'], fed
 let mem = { cat: null, loose: {}, vals: {} };
 try { mem = Object.assign(mem, JSON.parse(localStorage.getItem('regal-serie') || '{}')); } catch { }
 addCat = CATS.find(c => c.id === mem.cat) || null;
+anchor = Date.now() - (mem.anchorAt || 0) < 12 * 3600e3 ? mem.anchor || {} : {};   // Reihe gilt für die laufende Sortier-Runde
 const looseOf = c => mem.loose[c.id] || LOOSE[c.id] || [c.f[0][0]];
 const pinned = c => Object.fromEntries(Object.entries(mem.vals[c.id] || {}).filter(([k]) => !looseOf(c).includes(k)));
 if (addCat) vals = pinned(addCat);
@@ -567,7 +568,7 @@ function renderFields() {
   $('#addform').classList.toggle('hidden', !addCat);
   const box = $('#fields'); box.innerHTML = '';
   if (!addCat) return;
-  addCat.f.forEach(([k, label, sugg, unit]) => {
+  addCat.f.forEach(([k, label, sugg, unit, tabs]) => {
     const d = el('div', { className: 'field' });
     const head = el('div', { className: 'fhead' }, `<p class="lbl">${label + (unit && unit.trim() && !unit.startsWith('-') ? ` (${unit.trim()})` : '')}</p>`);
     const pin = el('button', { className: 'pin' });
@@ -577,11 +578,50 @@ function renderFields() {
     const inp = el('input', { value: vals[k] || '', autocomplete: 'off', enterKeyHint: 'done' });
     inp.dataset.k = k; inp.onkeydown = e => { if (e.key === 'Enter') inp.blur(); };
     const chips = el('div', { className: 'chips' });
-    const sync = () => chips.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x.textContent === vals[k]));
-    inp.oninput = () => { vals[k] = inp.value.trim(); sync(); refreshAdd(); };
-    sugg.forEach(s => { const ch = el('button', { className: 'chip' + (vals[k] === s ? ' on' : ''), textContent: s }); ch.onclick = () => { vals[k] = vals[k] === s ? '' : s; inp.value = vals[k]; sync(); refreshAdd(); }; chips.append(ch); });
-    d.append(inp, chips); box.append(d);
+    const sync = () => chips.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', (x.dataset.v ?? x.textContent) === vals[k]));
+    const isVal = k === 'wert' && VALCATS.has(addCat.id);
+    // Wert mit Einheit-Reitern: pF | nF | µF – Bubbles zeigen die Zahlen des Reiters
+    let tab = null, tabRow = null;
+    const drawChips = () => {
+      chips.innerHTML = '';
+      const list = tab ? tab[2].map(n => ({ v: n + tab[0], t: String(n) })) : sugg.map(s => ({ v: s, t: s }));
+      list.forEach(({ v, t }) => { const ch = el('button', { className: 'chip' + (vals[k] === v ? ' on' : ''), textContent: t }); ch.dataset.v = v; ch.onclick = () => { vals[k] = vals[k] === v ? '' : v; inp.value = vals[k]; sync(); refreshAdd(); }; chips.append(ch); });
+      if (tabRow) tabRow.querySelectorAll('.chip').forEach((b, i) => b.classList.toggle('on', tabs[i] === tab));
+    };
+    if (tabs) {
+      tab = tabOf(tabs, vals[k]);
+      if (tabs.length > 1) {
+        tabRow = el('div', { className: 'chips units' });
+        tabs.forEach(t => { const b = el('button', { className: 'chip', textContent: t[1] }); b.onclick = () => {
+          tab = t; const m = (vals[k] || '').match(/^(\d+(?:[.,]\d+)?)/);
+          if (m) { vals[k] = m[1] + t[0]; inp.value = vals[k]; refreshAdd(); }      // Zahl schon getippt → Einheit dran
+          drawChips();
+        }; tabRow.append(b); });
+      }
+    }
+    inp.oninput = () => {
+      if (isVal && /\d\s?[uU]/.test(inp.value)) {                  // „10u“ → „10µ“ (µ gibt's auf der Handy-Tastatur kaum)
+        const at = inp.selectionStart; inp.value = inp.value.replace(/(\d\s?)[uU]/g, '$1µ'); inp.setSelectionRange(at, at);
+      }
+      vals[k] = inp.value.trim();
+      if (tabs) { const t = tabOf(tabs, vals[k], tab); if (t !== tab) { tab = t; drawChips(); } }
+      sync(); refreshAdd();
+    };
+    drawChips();
+    d.append(inp); if (tabRow) d.append(tabRow); d.append(chips); box.append(d);
   });
+}
+// Welcher Einheit-Reiter passt zum Wert? „4.7k“ → kΩ, „100“ → Ω, sonst der bisherige bzw. der Standard
+function tabOf(tabs, v, cur) {
+  const m = String(v || '').match(/^\d+(?:[.,]\d+)?\s*(.*)$/);
+  if (m) {
+    const rest = m[1].replace(/^μ/, 'µ');
+    const hit = tabs.filter(t => t[0].trim() && rest.startsWith(t[0].trim())).sort((a, b) => b[0].length - a[0].length)[0];
+    if (hit) return hit;
+    const plain = tabs.find(t => !t[0]);
+    if (plain && /^(Ω|Ω|ohm|R|F|H)?$/i.test(rest)) return plain;
+  }
+  return cur || tabs.find(t => t[3]) || tabs[0];
 }
 function fmt(v, unit) {
   if (!v) return ''; if (!unit) return v;
@@ -600,6 +640,14 @@ function latestCell(catId) {
   return null;
 }
 function findSlots(catId) {
+  // Zuerst die eigene Reihe fortführen: freie Fächer nach dem zuletzt eingelegten, im selben Magazin
+  // (auch wenn das Fach selbst gewählt war und das Magazin eigentlich nicht zur Kategorie gehört)
+  const last = anchor[catId] && M.byRC[anchor[catId]], cont = [];
+  if (last) { const o = last.mag.order; o.slice(o.indexOf(last) + 1).filter(x => !x.part).forEach(x => cont.push({ x, why: 'cont' })); }
+  const rest = baseSlots(catId).filter(c => !cont.some(k => k.x === c.x));
+  return cont.concat(rest);
+}
+function baseSlots(catId) {
   const own = M.mags.filter(m => m.owner === catId);
   let seq = own.flatMap(m => m.order);
   const a = latestCell(catId), k = a ? seq.indexOf(a) : -1;
@@ -654,7 +702,7 @@ function showSlot() {
   if (!cd) { $('#slottxt').innerHTML = '<b>Kein freies Fach mehr.</b>'; $('#slotmx').innerHTML = ''; addBar(); return; }
   addBar();
   $('#slottxt').innerHTML = whereHtml(cd.x);
-  $('#slotwarn').textContent = cd.why === 'manual' ? 'Selbst gewählt.' : cd.why === 'new' ? `Neues Magazin für ${addCat.l}.` : cd.why === 'foreign' ? 'Alle Magazine haben schon eine Kategorie – kommt dazu, wo Platz ist.' : '';
+  $('#slotwarn').textContent = cd.why === 'manual' ? 'Selbst gewählt.' : cd.why === 'cont' && cd.x.mag.owner !== addCat.id ? 'Geht in deiner Reihe weiter.' : cd.why === 'new' ? `Neues Magazin für ${addCat.l}.` : cd.why === 'foreign' ? 'Alle Magazine haben schon eine Kategorie – kommt dazu, wo Platz ist.' : '';
   drawMatrix($('#slotmx'), { hl: { [rc(cd.x)]: 'hl' }, onTap: pickCell });
   addLight([cd.x]);
 }
@@ -706,7 +754,7 @@ $('#b-save').onclick = async () => {
     else if (selImg) { try { image = (await api('/api/fetch-image', 'POST', { url: selImg })).path; } catch { image = selImg; } }
     const body = { name: $('#name').value.trim(), category: addCat.l, fields: Object.fromEntries(Object.entries(vals).filter(([, v]) => v)), qty: $('#qty').value, links: [shopLink()], image, cells: [[x.r, x.c]] };
     await api('/api/parts', 'POST', body);
-    anchor[addCat.id] = rc(x);
+    anchor[addCat.id] = rc(x); mem.anchor = anchor; mem.anchorAt = Date.now(); remember();
     toast('Gespeichert: ' + body.name);
     await afterSave();
   } catch (e) { toast(e.message, true); }
