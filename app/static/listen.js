@@ -162,3 +162,35 @@ ${Object.entries(by).map(([c, l]) => `${c}: ${l.join('; ')}`).join('\n')}`;
 }
 $('#b-idcopy').onclick = () => copyText(ideaText());
 $('#b-idgo').onclick = () => { copyText(ideaText()); window.open('https://claude.ai/new', '_blank', 'noopener'); };
+
+// ------------------------------------------------------- Lücken: Teile, denen noch etwas fehlt
+const GAPS = [
+  ['qty', 'ohne Menge', p => p.qty == null],
+  ['img', 'ohne Bild', p => !p.image],
+  ['val', 'ohne Wert', p => VALCATS.has(catOf(p)) && !isFinite(sortValue(p))],
+  ['link', 'ohne Shop-Link', p => !(p.links || []).length],
+  ['cell', 'ohne Fach', p => !cellOf(p)],
+];
+let gapSel = null;
+const gapsOf = p => GAPS.filter(g => g[2](p));
+$('#b-gaps').onclick = () => show('gaps');
+function renderGaps() {
+  const f = $('#gapfilter'); f.innerHTML = '';
+  const all = P.filter(p => gapsOf(p).length);
+  const chip = (id, l, n) => { const b = el('button', { className: 'chip' + (gapSel === id ? ' on' : '') }, `${l} · ${n}`); b.disabled = !n && gapSel !== id; b.onclick = () => { gapSel = id; renderGaps(); }; f.append(b); };
+  chip(null, 'Alle', all.length);
+  GAPS.forEach(([id, l, t]) => chip(id, l, P.filter(t).length));
+  const g = GAPS.find(x => x[0] === gapSel);
+  const list = sortParts(g ? P.filter(g[2]) : all);
+  const box = $('#gapbox'); box.innerHTML = '';
+  if (!list.length) { box.append(el('div', { className: 'empty' }, '🎉 Hier fehlt nichts.')); return; }
+  const lit = list.map(cellOf).filter(Boolean);
+  if (lit.length > 1) { const b = el('button', { className: 'btn', style: 'margin-bottom:8px' }, `💡 Alle ${lit.length} Fächer leuchten`); b.onclick = () => { locate(lit, 0, { seconds: 120 }); toast(`${lit.length} Fächer leuchten`); }; box.append(b); }
+  if (gapSel === 'qty') { const b = el('button', { className: 'btn ok', style: 'margin-bottom:8px' }, '🔢 Jetzt zählen'); b.onclick = () => $('#b-count').onclick(); box.append(b); }
+  list.slice(0, 150).forEach(p => {
+    const r = resultRow(p);
+    r.querySelector('.t').append(el('div', { className: 'gaptags' }, gapsOf(p).map(([, l]) => `<span>${l}</span>`).join('')));
+    box.append(r);
+  });
+  if (list.length > 150) box.append(el('p', { className: 'mut center' }, `… und ${list.length - 150} weitere`));
+}

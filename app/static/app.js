@@ -134,7 +134,7 @@ function drawMatrix(box, opts = {}) {
   }
   list.forEach(x => {
     const i = el('i');
-    let cls = x.blocked ? 'blk' : x.part ? 'used' : '';
+    let cls = x.part ? 'used' : x.blocked ? 'blk' : '';   // große Fächer sind gesperrt, können aber belegt sein
     if (hl[rc(x)]) cls += ' ' + hl[rc(x)];
     if (opts.only) { i.style.gridColumn = x.ec + 1; i.style.gridRow = x.er + 1; }
     else {
@@ -166,10 +166,10 @@ function show(v) {
   if (view === 'bom' && v !== 'bom') ledsOff();
   if (view === 'game') stopGame();
   if (view === 'add' && v !== 'add') { if (addLit) ledsOff(); addLit = null; keepAwake(false); }
-  if (view === 'shelf' && shelfMode === 'fill') { shelfMode = 'cat'; if (fillLit) ledsOff(); fillLit = false; }
+  if (view === 'shelf') { if (fillLit) ledsOff(); fillLit = false; shelfMode = 'cat'; catLit = null; }
   view = v;
-  $$('nav.bottom button').forEach(b => b.classList.toggle('on', b.dataset.view === (['order', 'inv', 'bom', 'shop', 'ideas'].includes(v) ? 'shelf' : v === 'game' ? 'deko' : v)));
-  ['search', 'shelf', 'order', 'inv', 'bom', 'shop', 'ideas', 'add', 'deko', 'game', 'settings'].forEach(x => $('#v-' + x).classList.toggle('hidden', x !== v));
+  $$('nav.bottom button').forEach(b => b.classList.toggle('on', b.dataset.view === (['order', 'inv', 'bom', 'shop', 'gaps', 'ideas'].includes(v) ? 'shelf' : v === 'game' ? 'deko' : v)));
+  ['search', 'shelf', 'order', 'inv', 'bom', 'shop', 'gaps', 'ideas', 'add', 'deko', 'game', 'settings'].forEach(x => $('#v-' + x).classList.toggle('hidden', x !== v));
   stopRun(false);
   voiceIds = null;
   if (v === 'search') renderSearch();
@@ -180,6 +180,7 @@ function show(v) {
   addBar();
   if (v === 'bom') renderBom();
   if (v === 'shop') renderShop();
+  if (v === 'gaps') renderGaps();
   if (v === 'ideas') renderIdeas();
   if (v === 'deko') renderDeko();
   if (v === 'game') renderGame();
@@ -296,7 +297,7 @@ function openDetail(p, light = true) {
   g.append(bL, bS, bE, bM, bN); sh.append(g);
   $('#detail').classList.remove('hidden');
 }
-function closeDetail() { $('#detail').classList.add('hidden'); }
+function closeDetail() { $('#detail').classList.add('hidden'); if (view === 'gaps') renderGaps(); if (view === 'shelf') renderShelf(); }
 
 function openEdit(p) {
   const sh = $('#detailsheet'); sh.innerHTML = '';
@@ -354,40 +355,91 @@ function drawPicker() {
 $('#b-pkok').onclick = () => { $('#picker').classList.add('hidden'); if (pkSel && pkCb) pkCb(pkSel); };
 
 // ======================================================= REGAL
-let shelfMode = 'cat', fillLit = false;
+// Ansichten: Kategorien (Legende antippen → Kategorie leuchtet), Füllstand (Bestand), Belegung (Fächer frei/belegt)
+let shelfMode = 'cat', fillLit = false, catLit = null;
 // Ohne Mindestbestand gelten weniger als 5 Stück als knapp
 const FILL = [['ok', 'genug da', '00C030'], ['low', 'knapp', 'FFA000'], ['out', 'leer', 'FF0000'], ['new', 'ungezählt', '0040FF']];
 const fillOf = p => p.qty == null ? 'new' : p.qty === 0 ? 'out' : p.qty <= (p.min_qty ?? 4) ? 'low' : 'ok';
 const fillColor = id => FILL.find(f => f[0] === id)[2];
+// Belegung: gesperrte leere Fächer bleiben am Regal dunkel
+const USE = [['free', 'frei', '00C030'], ['used', 'belegt', 'FF0000']];
+const useOf = x => x.part ? 'used' : x.blocked ? null : 'free';
+const useColor = id => USE.find(f => f[0] === id)[2];
 $$('#shelfmode button').forEach(b => b.onclick = () => {
   if (shelfMode === b.dataset.m && shelfMode === 'cat') return;
-  shelfMode = b.dataset.m; renderShelf();
-  if (shelfMode === 'fill') lightFill(FILL.map(f => f[0])); else { if (fillLit) ledsOff(); fillLit = false; }
+  shelfMode = b.dataset.m; catLit = null; renderShelf();
+  if (shelfMode === 'fill') lightFill(FILL.map(f => f[0]));
+  else if (shelfMode === 'use') lightUse(USE.map(f => f[0]));
+  else { if (fillLit) ledsOff(); fillLit = false; }
 });
 function lightFill(ids) {
   const cells = M.cells.filter(x => x.part && ids.includes(fillOf(x.part))).map(x => [x.r, x.c, fillColor(fillOf(x.part))]);
   if (!cells.length) return toast('Nichts zum Anzeigen');
   fillLit = true; locate(cells, 0, { seconds: 120 });
 }
+function lightUse(ids) {
+  const cells = M.cells.filter(x => ids.includes(useOf(x))).map(x => [x.r, x.c, useColor(useOf(x))]);
+  if (!cells.length) return toast('Nichts zum Anzeigen');
+  fillLit = true; locate(cells, 0, { seconds: 120 });
+}
+function lightCat(id) {
+  if (catLit === id) { catLit = null; ledsOff(); fillLit = false; return renderShelf(); }
+  const cells = M.cells.filter(x => x.part && catOf(x.part) === id);
+  catLit = id; fillLit = true; locate(cells, 0, { seconds: 120 });
+  toast(`${catLabel(id)}: ${cells.length} ${cells.length === 1 ? 'Fach leuchtet' : 'Fächer leuchten'}`); renderShelf();
+}
+// Anteil belegt → Farbe von grün (leer) über gelb nach rot (voll)
+const usageHue = f => Math.round(120 * (1 - f));
 function renderShelf() {
   $$('#shelfmode button').forEach(b => b.classList.toggle('on', b.dataset.m === shelfMode));
   drawMatrix($('#shelf'), { onTap: x => { if (x.part) openDetail(x.part); else { locate([x]); toast((x.blocked ? 'Gesperrt · ' : 'Frei · ') + whereTxt(x)); } } });
   const lg = $('#shelflegend'); lg.innerHTML = '';
+  const tiles = $$('#shelf .mx i'), sum = $('#shelfsum');
+  sum.classList.toggle('hidden', shelfMode !== 'use');
   if (shelfMode === 'fill') {
-    $$('#shelf .mx i').forEach((i, k) => { const p = M.cells[k].part; if (p) i.style.setProperty('--cc', '#' + fillColor(fillOf(p))); });
+    tiles.forEach((i, k) => { const p = M.cells[k].part; if (p) i.style.setProperty('--cc', '#' + fillColor(fillOf(p))); });
     FILL.forEach(([id, l, col]) => {
       const n = M.cells.filter(x => x.part && fillOf(x.part) === id).length, s = el('button', { className: 'chip' }, `<span>${n} ${l}</span>`);
       s.firstChild.style.setProperty('--c', '#' + col); s.disabled = !n; s.onclick = () => lightFill([id]); lg.append(s);
     });
-  } else [...new Set(P.map(catOf))].forEach(id => { const s = el('span', {}, catLabel(id)); s.style.setProperty('--c', catColor(id)); lg.append(s); });
+  } else if (shelfMode === 'use') {
+    tiles.forEach((i, k) => { const u = useOf(M.cells[k]); if (u) { i.style.setProperty('--cc', '#' + useColor(u)); i.classList.add('used'); } });
+    const open = M.cells.filter(x => !x.blocked), used = open.filter(x => x.part).length, big = M.cells.filter(x => x.blocked && x.part).length;
+    sum.innerHTML = `<b style="color:var(--txt)">${used} von ${open.length}</b> Fächern belegt (${Math.round(used / Math.max(1, open.length) * 100)} %), <b style="color:var(--txt)">${open.length - used} frei</b>` + (big ? ` · dazu ${big} große/gesperrte Fächer belegt` : '');
+    USE.forEach(([id, l, col]) => {
+      const n = M.cells.filter(x => useOf(x) === id).length, s = el('button', { className: 'chip' }, `<span>${n} ${l} leuchten</span>`);
+      s.firstChild.style.setProperty('--c', '#' + col); s.disabled = !n; s.onclick = () => lightUse([id]); lg.append(s);
+    });
+  } else {
+    if (catLit) tiles.forEach((i, k) => { const p = M.cells[k].part; if (!p || catOf(p) !== catLit) i.classList.add('dim'); });
+    [...new Set(P.filter(cellOf).map(catOf))].forEach(id => {
+      const n = M.cells.filter(x => x.part && catOf(x.part) === id).length;
+      const s = el('button', { className: 'chip' + (catLit === id ? ' on' : '') }, `<span>${esc(catLabel(id))} · ${n}</span>`);
+      s.firstChild.style.setProperty('--c', catColor(id)); s.onclick = () => lightCat(id); lg.append(s);
+    });
+    lg.append(el('span', { className: 'hint' }, 'Kategorie antippen → ihre Fächer leuchten'));
+  }
   const t = $('#magtable'); t.innerHTML = '';
   M.mags.forEach(m => {
-    const used = m.order.length - m.free.length;
-    const tr = el('tr', {}, `<td>Magazin ${m.idx} <span class="mut">${m.br === 0 ? 'oben' : 'unten'}</span></td><td>${m.owner ? catIcon(m.owner) + ' ' + esc(catLabel(m.owner)) : '<span class="mut">frei</span>'}</td><td class="mut" style="text-align:right">${used}/${m.order.length}</td>`);
-    tr.onclick = () => { locate(m.order.filter(x => x.part)); toast(`Magazin ${m.idx}: belegte Fächer leuchten`); };
+    const used = m.order.length - m.free.length, f = used / Math.max(1, m.order.length);
+    const tr = el('tr', {}, `<td>Magazin ${m.idx} <span class="mut">${m.br === 0 ? 'oben' : 'unten'}</span></td><td>${m.owner ? catIcon(m.owner) + ' ' + esc(catLabel(m.owner)) : '<span class="mut">frei</span>'}</td><td class="mut" style="text-align:right">${used}/${m.order.length}<div class="ubar"><i style="width:${f * 100}%;background:hsl(${usageHue(f)} 70% 45%)"></i></div></td>`);
+    tr.onclick = () => {
+      if (shelfMode === 'use') { fillLit = true; locate(m.cells.filter(useOf).map(x => [x.r, x.c, useColor(useOf(x))]), 0, { seconds: 120 }); toast(`Magazin ${m.idx}: ${m.free.length} frei (grün)`); }
+      else { locate(m.order.filter(x => x.part)); toast(`Magazin ${m.idx}: belegte Fächer leuchten`); }
+    };
     t.append(tr);
   });
+  // Zählen-Knopf: startet die Inventur fürs ganze Regal, nur Ungezählte
+  const open = invQueue('all', true).length, bc = $('#b-count');
+  bc.classList.toggle('hidden', !open);
+  bc.textContent = `🔢 Ungezählte zählen (${open})`;
 }
+$('#b-count').onclick = () => {
+  show('inv');
+  const label = 'Ganzes Regal (Ungezählte)';
+  if (inv && inv.label === label && inv.k < inv.ids.length) { invRun = true; invGo(); }
+  else invBegin(invQueue('all', true), label);
+};
 
 // ======================================================= ORDNEN
 // Jeder Tausch wird sofort gespeichert. Beim Sortieren wird der nächste Schritt immer aus dem
