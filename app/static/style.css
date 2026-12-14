@@ -160,3 +160,8 @@ body.kbd nav.bottom{display:none}body.kbd .addbar{bottom:8px}
 .gpad.pong .g-pause{grid-area:pause}
 .pongstrip{position:relative;height:130px;margin-top:6px;border-radius:16px;background:var(--card2);border:1px solid var(--line);touch-action:none;user-select:none;-webkit-user-select:none}
 #guestknob{position:absolute;top:50%;width:25%;height:22px;margin-top:-11px;border-radius:11px;background:#FF3000;pointer-events:none;transition:left .05s}
+.mx i.dim{opacity:.18}
+.legend .hint{font-size:12px;color:var(--mut);align-self:center}
+.legend .hint::before{display:none}
+.ubar{height:4px;border-radius:2px;background:var(--card2);overflow:hidden;margin-top:3px;min-width:44px}.ubar i{display:block;height:100%}
+.gaptags{display:flex;gap:4px;flex-wrap:wrap;margin-top:3px}.gaptags span{font-size:11px;border:1px solid var(--line);border-radius:999px;padding:1px 7px;color:var(--mut)}

@@ -34,11 +34,12 @@
   <!-- ============ REGAL ============ -->
   <section id="v-shelf" class="view hidden">
     <div class="card">
-      <div class="seg" id="shelfmode" style="margin-bottom:8px"><button data-m="cat" class="on">Kategorien</button><button data-m="fill">Füllstand</button></div>
+      <div class="seg" id="shelfmode" style="margin-bottom:8px"><button data-m="cat" class="on">Kategorien</button><button data-m="fill">Füllstand</button><button data-m="use">Belegung</button></div>
+      <div id="shelfsum" class="mut hidden" style="font-size:13.5px"></div>
       <div id="shelf"></div>
       <div class="legend" id="shelflegend"></div>
-      <div class="grid2" style="margin-top:12px"><button class="btn acc" id="b-order">⇄ Ordnen</button><button class="btn acc" id="b-inv">🔢 Inventur</button><button class="btn" id="b-bom">📋 Stückliste</button><button class="btn" id="b-shop">🛒 Nachbestellen</button></div>
-      <button class="btn" id="b-ideas" style="margin-top:8px">💡 Was kann ich bauen?</button>
+      <button class="btn ok hidden" id="b-count" style="margin-top:12px"></button>
+      <div class="grid2" style="margin-top:12px"><button class="btn acc" id="b-order">⇄ Ordnen</button><button class="btn acc" id="b-inv">🔢 Inventur</button><button class="btn" id="b-bom">📋 Stückliste</button><button class="btn" id="b-shop">🛒 Nachbestellen</button><button class="btn" id="b-gaps">🧩 Lücken</button><button class="btn" id="b-ideas">💡 Was kann ich bauen?</button></div>
     </div>
     <div class="card"><table id="magtable"></table></div>
   </section>
@@ -79,6 +80,16 @@
       <div class="row" style="margin:0"><input id="shopnew" placeholder="Etwas anderes dazuschreiben" enterkeyhint="done"><button class="btn" id="b-shopnew" style="flex:0 0 auto;width:auto">＋</button></div>
     </div>
     <div id="shopbox"></div>
+  </section>
+
+  <!-- ============ LÜCKEN ============ -->
+  <section id="v-gaps" class="view hidden">
+    <div class="card">
+      <div class="sheethead"><b>🧩 Lücken</b><button class="iconbtn" data-go="shelf" title="Schließen">✕</button></div>
+      <p class="mut" style="margin-top:0">Teile, denen noch etwas fehlt. Antippen → Fach leuchtet, unter ✏️ Bearbeiten nachtragen.</p>
+      <div class="chips" id="gapfilter"></div>
+    </div>
+    <div id="gapbox"></div>
   </section>
 
   <!-- ============ BAUIDEEN ============ -->
