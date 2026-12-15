@@ -165,3 +165,4 @@ body.kbd nav.bottom{display:none}body.kbd .addbar{bottom:8px}
 .legend .hint::before{display:none}
 .ubar{height:4px;border-radius:2px;background:var(--card2);overflow:hidden;margin-top:3px;min-width:44px}.ubar i{display:block;height:100%}
 .gaptags{display:flex;gap:4px;flex-wrap:wrap;margin-top:3px}.gaptags span{font-size:11px;border:1px solid var(--line);border-radius:999px;padding:1px 7px;color:var(--mut)}
+.pics.wrap{flex-wrap:wrap;overflow:visible;margin-top:10px}

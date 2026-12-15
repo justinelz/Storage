@@ -24,3 +24,18 @@ const kbd = () => {
   document.body.classList.toggle('kbd', !!a && /INPUT|TEXTAREA/.test(a.tagName) && innerHeight < fullH * .75);
 };
 addEventListener('resize', kbd); document.addEventListener('focusout', () => setTimeout(kbd, 50));
+
+// Android-Zurück: erst Fenster schließen, dann eine Ansicht zurück, dann zur Suche, erst danach (zweimal) raus.
+// Dafür liegt immer ein Wächter-Eintrag im Verlauf; jedes Zurück landet hier und legt ihn neu an.
+const BACK_TO = { order: 'shelf', inv: 'shelf', bom: 'shelf', shop: 'shelf', gaps: 'shelf', pics: 'gaps', ideas: 'shelf', game: 'deko' };
+let backArmed = 0;
+const guard = () => history.pushState({ regal: 'guard' }, '', location.href);
+history.replaceState({ regal: 'base' }, '', location.href); guard();
+addEventListener('popstate', () => {
+  const open = ['picker', 'detail'].find(id => !$('#' + id).classList.contains('hidden'));
+  if (open) { if (open === 'detail') closeDetail(); else $('#picker').classList.add('hidden'); return guard(); }
+  if (BACK_TO[view]) { show(BACK_TO[view]); return guard(); }
+  if (view !== 'search') { show('search'); return guard(); }
+  if (Date.now() - backArmed < 2500) return history.back();     // zweimal Zurück auf der Startseite → App zu
+  backArmed = Date.now(); toast('Nochmal Zurück zum Schließen'); guard();
+});

@@ -164,12 +164,13 @@ function show(v) {
   if (view === 'order') leaveOrder();
   if (view === 'inv') leaveInv();
   if (view === 'bom' && v !== 'bom') ledsOff();
+  if (view === 'pics') ledsOff();
   if (view === 'game') stopGame();
   if (view === 'add' && v !== 'add') { if (addLit) ledsOff(); addLit = null; keepAwake(false); }
   if (view === 'shelf') { if (fillLit) ledsOff(); fillLit = false; shelfMode = 'cat'; catLit = null; }
   view = v;
-  $$('nav.bottom button').forEach(b => b.classList.toggle('on', b.dataset.view === (['order', 'inv', 'bom', 'shop', 'gaps', 'ideas'].includes(v) ? 'shelf' : v === 'game' ? 'deko' : v)));
-  ['search', 'shelf', 'order', 'inv', 'bom', 'shop', 'gaps', 'ideas', 'add', 'deko', 'game', 'settings'].forEach(x => $('#v-' + x).classList.toggle('hidden', x !== v));
+  $$('nav.bottom button').forEach(b => b.classList.toggle('on', b.dataset.view === (['order', 'inv', 'bom', 'shop', 'gaps', 'pics', 'ideas'].includes(v) ? 'shelf' : v === 'game' ? 'deko' : v)));
+  ['search', 'shelf', 'order', 'inv', 'bom', 'shop', 'gaps', 'pics', 'ideas', 'add', 'deko', 'game', 'settings'].forEach(x => $('#v-' + x).classList.toggle('hidden', x !== v));
   stopRun(false);
   voiceIds = null;
   if (v === 'search') renderSearch();
@@ -181,6 +182,7 @@ function show(v) {
   if (v === 'bom') renderBom();
   if (v === 'shop') renderShop();
   if (v === 'gaps') renderGaps();
+  if (v === 'pics') startPics();
   if (v === 'ideas') renderIdeas();
   if (v === 'deko') renderDeko();
   if (v === 'game') renderGame();
