@@ -186,6 +186,7 @@ function renderGaps() {
   if (!list.length) { box.append(el('div', { className: 'empty' }, '🎉 Hier fehlt nichts.')); return; }
   const lit = list.map(cellOf).filter(Boolean);
   if (lit.length > 1) { const b = el('button', { className: 'btn', style: 'margin-bottom:8px' }, `💡 Alle ${lit.length} Fächer leuchten`); b.onclick = () => { locate(lit, 0, { seconds: 120 }); toast(`${lit.length} Fächer leuchten`); }; box.append(b); }
+  if (gapSel === 'img') { const b = el('button', { className: 'btn ok', style: 'margin-bottom:8px' }, '📷 Bilder nachholen'); b.onclick = () => show('pics'); box.append(b); }
   if (gapSel === 'qty') { const b = el('button', { className: 'btn ok', style: 'margin-bottom:8px' }, '🔢 Jetzt zählen'); b.onclick = () => $('#b-count').onclick(); box.append(b); }
   list.slice(0, 150).forEach(p => {
     const r = resultRow(p);
@@ -193,4 +194,111 @@ function renderGaps() {
     box.append(r);
   });
   if (list.length > 150) box.append(el('p', { className: 'mut center' }, `… und ${list.length - 150} weitere`));
+}
+
+// ------------------------------------------------------- Bilder nachholen
+// Läuft im Browser (Wikimedia sperrt Anfragen vom Server/aus der Cloud). Teil für Teil: Treffer zeigen,
+// erstes vorausgewählt, Übernehmen → Bild landet über /api/fetch-image auf dem Pi. Gleicher Suchbegriff = gleiches Bild.
+const PIC_DE = { zugfeder: 'extension spring', druckfeder: 'compression spring', kippschalter: 'toggle switch', taster: 'tactile switch',
+  schiebeschalter: 'slide switch', lautsprecher: 'loudspeaker', kugellager: 'ball bearing', kabelbinder: 'cable tie', krokodilklemme: 'crocodile clip',
+  breadboard: 'breadboard', pinzette: 'tweezers', magnet: 'neodymium magnet', kupferlackdraht: 'magnet wire', lochraster: 'perfboard',
+  kupferplatine: 'copper clad board', fotowiderst: 'photoresistor', isolierband: 'electrical tape', klebeband: 'double-sided tape', batterie: 'AA battery',
+  schrumpfschlauch: 'heat shrink tubing', jumper: 'jumper wire', stiftleiste: 'pin header', buchsenleiste: 'female header', summer: 'piezo buzzer', relais: 'relay' };
+function picQuery(p) {
+  const c = catById(catOf(p)), n = String(p.name).replace(/\(.*?\)/g, ' '), low = n.toLowerCase();
+  const de = Object.keys(PIC_DE).find(k => low.includes(k));
+  if (de) return PIC_DE[de];
+  if (c && c.en && VALCATS.has(c.id)) return c.en;      // Widerstand 10k → „resistor“, ein Bild für alle
+  const codes = (n.match(/[A-Za-z]*\d+[A-Za-z0-9\-]*|[A-Z]{2,}[A-Za-z0-9\-]*/g) || []).filter(t => /[A-Za-z]/.test(t) && t.length > 2 && !/^\d+(mm|cm|m|v|a|w|pol|x)$/i.test(t));
+  if (codes.length) return codes.slice(0, 2).join(' ');
+  return (c && c.en) || n.trim();
+}
+const PIC_KEY = 'regal-bilder';
+let pic = null, picQ = '', picUrls = [], picSel = null, picBusy = false, picSeq = 0;   // pic = {ids, k, q:{id:Suchbegriff}}
+const picPart = () => pic && P.find(p => p.id === pic.ids[pic.k]);
+const picStore = () => { try { localStorage.setItem(PIC_KEY, JSON.stringify(pic)); } catch { } };
+const qOf = p => (pic.q && pic.q[p.id]) || picQuery(p);
+function startPics() {
+  let old = null; try { old = JSON.parse(localStorage.getItem(PIC_KEY)); } catch { }
+  const todo = sortParts(P.filter(p => !p.image && cellOf(p)));
+  if (old && Array.isArray(old.ids)) {           // weitermachen: nur Teile, die immer noch kein Bild haben
+    const keep = new Set(todo.map(p => p.id));
+    pic = { ids: old.ids.filter(id => keep.has(id)), k: 0, q: old.q || {} };
+    todo.forEach(p => { if (!pic.ids.includes(p.id)) pic.ids.push(p.id); });
+    const skipped = old.ids.slice(0, old.k).filter(id => keep.has(id));      // Übersprungene ans Ende
+    pic.ids = [...pic.ids.filter(id => !skipped.includes(id)), ...skipped];
+  } else pic = { ids: todo.map(p => p.id), k: 0, q: {} };
+  picStore(); picShow();
+}
+function picShow() {
+  const p = picPart();
+  picUrls = []; picSel = null; picQ = p ? qOf(p) : '';
+  if (p && cellOf(p)) locate(p.cells, 0, { seconds: 600 });
+  renderPics(); if (p) picSearch();
+}
+async function picSearch() {
+  const q = picQ, seq = ++picSeq;
+  if (!imgCache[q]) { const r = await Promise.allSettled([commons(q), openverse(q)]); imgCache[q] = r.flatMap(x => x.status === 'fulfilled' ? x.value : []); }
+  if (seq !== picSeq) return;
+  picUrls = [...new Set(imgCache[q])].slice(0, 8); picSel = picUrls[0] || null; renderPics();
+}
+const picSame = p => pic.ids.slice(pic.k).map(id => P.find(x => x.id === id)).filter(x => x && !x.image && qOf(x) === qOf(p));
+async function picSave(path, parts) {
+  for (const x of parts) { const r = await api(`/api/parts/${x.id}`, 'PUT', { image: path }); Object.assign(x, r); }
+  const done = new Set(parts.map(x => x.id));
+  const cur = pic.ids[pic.k];
+  pic.ids = pic.ids.filter((id, i) => i < pic.k || !done.has(id) || id === cur);   // gleiche weiter hinten rausnehmen
+  pic.k++; picStore();
+  toast(parts.length > 1 ? `Bild für ${parts.length} Teile gespeichert` : 'Bild gespeichert'); picShow();
+}
+async function picTake(all) {
+  const p = picPart(); if (!p || !picSel || picBusy) return;
+  picBusy = true; renderPics();
+  try { const r = await api('/api/fetch-image', 'POST', { url: picSel }); await picSave(r.path, all ? picSame(p) : [p]); }
+  catch (e) { toast(e.message, true); }
+  picBusy = false; renderPics();
+}
+function renderPics() {
+  const box = $('#picbox'); box.innerHTML = '';
+  const p = picPart();
+  if (!p) {
+    const left = P.filter(x => !x.image && cellOf(x)).length;
+    box.append(el('div', { className: 'empty' }, left ? `Runde fertig. ${left} Teile sind noch ohne Bild (übersprungen).` : '🎉 Alle Teile haben ein Bild.'));
+    if (left) { const b = el('button', { className: 'btn acc' }, 'Übersprungene nochmal'); b.onclick = () => { localStorage.removeItem(PIC_KEY); startPics(); }; box.append(b); }
+    ledsOff(); return;
+  }
+  const x = cellOf(p), same = picSame(p);
+  box.append(el('p', { className: 'lbl' }, `${pic.k + 1} von ${pic.ids.length}`), el('div', { className: 'bar' }, `<i style="width:${pic.k / pic.ids.length * 100}%"></i>`));
+  box.append(el('div', {}, `<div class="dname" style="margin:0">${esc(p.name)}</div><div class="slot">${whereHtml(x)}</div>`));
+  const row = el('div', { className: 'row', style: 'margin:10px 0 0' });
+  const qi = el('input', { value: picQ, enterkeyhint: 'search' }), qs = el('button', { className: 'btn', style: 'flex:0 0 auto;width:auto' }, '🔍');
+  const go = () => { picQ = qi.value.trim() || picQuery(p); pic.q[p.id] = picQ; picStore(); picUrls = []; picSel = null; renderPics(); picSearch(); };
+  qs.onclick = go; qi.onkeydown = e => { if (e.key === 'Enter') { qi.blur(); go(); } };
+  row.append(qi, qs); box.append(row);
+  const pics = el('div', { className: 'pics wrap' });
+  if (!picUrls.length) pics.append(el('p', { className: 'mut' }, picSeq && imgCache[picQ] ? 'Nichts gefunden – anderen Suchbegriff probieren oder Foto machen.' : 'Suche Bilder …'));
+  picUrls.forEach(u => {
+    const im = el('img', { src: u, loading: 'lazy', referrerPolicy: 'no-referrer', className: u === picSel ? 'on' : '' });
+    im.onerror = () => { picUrls = picUrls.filter(v => v !== u); if (picSel === u) picSel = picUrls[0] || null; renderPics(); };
+    im.onclick = () => { picSel = u; renderPics(); };
+    pics.append(im);
+  });
+  box.append(pics);
+  const take = el('button', { className: 'btn ok', style: 'margin-top:8px' }, picBusy ? 'Speichere …' : '✔ Übernehmen');
+  take.disabled = !picSel || picBusy; take.onclick = () => picTake(false); box.append(take);
+  if (same.length > 1) {
+    const b = el('button', { className: 'btn acc', style: 'margin-top:8px' }, `✔ Für alle ${same.length} mit „${esc(picQ)}“`);
+    b.disabled = !picSel || picBusy; b.onclick = () => picTake(true); box.append(b);
+  }
+  const g = el('div', { className: 'grid2', style: 'margin-top:8px' });
+  const cam = el('label', { className: 'btn' }, '📷 Eigenes Foto'), fi = el('input', { type: 'file', accept: 'image/*', capture: 'environment', className: 'hidden' });
+  cam.append(fi);
+  fi.onchange = async () => {
+    if (!fi.files[0] || picBusy) return; picBusy = true; renderPics();
+    try { await picSave(await uploadBlob(await shrink(fi.files[0], 900)), [p]); } catch (e) { toast(e.message, true); }
+    picBusy = false; renderPics();
+  };
+  const skip = el('button', { className: 'btn' }, 'Überspringen →'); skip.onclick = () => { pic.k++; picStore(); picShow(); };
+  g.append(cam, skip); box.append(g);
+  const later = el('button', { className: 'btn', style: 'margin-top:8px' }, 'Später weitermachen'); later.onclick = () => show('gaps'); box.append(later);
 }
